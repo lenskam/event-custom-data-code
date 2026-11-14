@@ -158,9 +158,14 @@ BASE_QUERY=$(echo "$BASE_QUERY" | sed -E 's/&?updatedAfter=[0-9]+//g' | sed -E '
 if [[ -n "$PROGRAM_STAGES" ]]; then
     # Remove existing programStage param(s) from base query
     BASE_QUERY=$(echo "$BASE_QUERY" | sed -E 's/&?programStage=[^&]*//g' | sed -E 's/^&//' | sed -E 's/&$//')
-    # Add each programStage as separate param
+    # Add each programStage as separate param with validation
     IFS=',' read -ra STAGE_ARRAY <<< "$PROGRAM_STAGES"
     for STAGE in "${STAGE_ARRAY[@]}"; do
+        # Validate programStage ID: only alphanumeric, underscore, hyphen allowed
+        if [[ ! "$STAGE" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+            log_error "Invalid programStage ID: '$STAGE' (only alphanumeric, underscore, hyphen allowed)"
+            exit 1
+        fi
         BASE_QUERY="${BASE_QUERY}&programStage=${STAGE}"
     done
     log_info "Using programStages: ${STAGE_ARRAY[*]}"
