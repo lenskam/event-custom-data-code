@@ -23,6 +23,7 @@ DAYS_BACK=1
 SPECIFIC_DATE=""
 CRON_MODE=false
 VERBOSE=true
+PROGRAM_STAGES=""
 
 # Colors for output
 RED='\033[0;31m'
@@ -58,6 +59,10 @@ while [[ $# -gt 0 ]]; do
             SPECIFIC_DATE="$2"
             shift 2
             ;;
+        --program-stages)
+            PROGRAM_STAGES="$2"
+            shift 2
+            ;;
         --cron)
             CRON_MODE=true
             VERBOSE=false
@@ -69,14 +74,16 @@ while [[ $# -gt 0 ]]; do
             echo "Options:"
             echo "  --days-back N      Number of days back for updatedAfter (default: 1 = yesterday)"
             echo "  --date YYYYMMDD    Specific date for updatedAfter (updatedBefore = date+1)"
+            echo "  --program-stages   Comma-separated programStage IDs (e.g., 'id1,id2,id3')"
             echo "  --cron             Silent mode for cron jobs"
             echo "  --help             Show this help"
             echo ""
             echo "Examples:"
-            echo "  $0                      # Yesterday to today"
-            echo "  $0 --days-back 7        # Last 7 days to today"
-            echo "  $0 --date 20261110      # Single day: 20261110 to 20261111"
-            echo "  $0 --cron               # For cron (silent)"
+            echo "  $0                                          # Yesterday to today, single programStage from .env"
+            echo "  $0 --days-back 7                           # Last 7 days to today"
+            echo "  $0 --date 20261110                         # Single day: 20261110 to 20261111"
+            echo "  $0 --program-stages 'k0wtavEb314,abc123'  # Multiple programStages"
+            echo "  $0 --cron --program-stages 'id1,id2'       # For cron with multiple stages"
             exit 0
             ;;
         *)
@@ -146,6 +153,18 @@ fi
 
 # Remove existing date params
 BASE_QUERY=$(echo "$BASE_QUERY" | sed -E 's/&?updatedAfter=[0-9]+//g' | sed -E 's/&?updatedBefore=[0-9]+//g' | sed -E 's/^&//' | sed -E 's/&$//')
+
+# Handle multiple programStages if provided
+if [[ -n "$PROGRAM_STAGES" ]]; then
+    # Remove existing programStage param(s) from base query
+    BASE_QUERY=$(echo "$BASE_QUERY" | sed -E 's/&?programStage=[^&]*//g' | sed -E 's/^&//' | sed -E 's/&$//')
+    # Add each programStage as separate param
+    IFS=',' read -ra STAGE_ARRAY <<< "$PROGRAM_STAGES"
+    for STAGE in "${STAGE_ARRAY[@]}"; do
+        BASE_QUERY="${BASE_QUERY}&programStage=${STAGE}"
+    done
+    log_info "Using programStages: ${STAGE_ARRAY[*]}"
+fi
 
 # Build final query with dynamic dates
 FINAL_QUERY="${BASE_QUERY}&updatedAfter=${UPDATED_AFTER}&updatedBefore=${UPDATED_BEFORE}"
