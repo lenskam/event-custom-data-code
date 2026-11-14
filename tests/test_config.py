@@ -105,7 +105,7 @@ class TestValidateConfig:
         assert error is None
 
     def test_validate_config_missing_credentials(self):
-        """Test validation fails when credentials missing."""
+        """Test validation fails when credentials missing (now accepts PAT or Basic Auth)."""
         from core.config import validate_config
 
         config = {
@@ -119,7 +119,8 @@ class TestValidateConfig:
         error = validate_config(config, require_dhis2_creds=True)
 
         assert error is not None
-        assert "DHIS2_USER and DHIS2_PASS" in error
+        # Now accepts either PAT or Basic Auth
+        assert "DHIS2 credentials required" in error
 
     def test_validate_config_missing_query_params(self):
         """Test validation fails when query params missing."""
