@@ -151,7 +151,8 @@ BASE_QUERY=$(echo "$BASE_QUERY" | sed -E 's/&?updatedAfter=[0-9]+//g' | sed -E '
 FINAL_QUERY="${BASE_QUERY}&updatedAfter=${UPDATED_AFTER}&updatedBefore=${UPDATED_BEFORE}"
 
 log_info "Running mediator with dynamic query..."
-log_info "Query: $FINAL_QUERY"
+# Log only date params (not full query) to avoid potential sensitive data in logs
+log_info "Date range: updatedAfter=${UPDATED_AFTER} updatedBefore=${UPDATED_BEFORE}"
 
 # Run mediator via docker compose
 # Use 'run --rm' to execute and remove container after
