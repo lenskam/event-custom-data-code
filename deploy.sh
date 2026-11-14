@@ -172,6 +172,7 @@ if [[ -n "$REMOTE_SERVER" ]]; then
         "event-orgunit-custom-code.py"
         "openfn-event-orgunit-custom-code.py"
         "test_script.py"
+        "run_daily.sh"
         "requirements.txt"
         "Dockerfile"
         "docker-compose.yml"
