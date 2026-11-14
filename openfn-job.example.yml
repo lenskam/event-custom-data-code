@@ -1,0 +1,63 @@
+# openfn job configuration example for event-orgunit-custom-code
+# Usage with openfn CLI:
+# openfn run job.yml --state '{}' --configuration '{"EVENTS_QUERY_PARAMS": "..."}'
+
+# Using @openfn/language-python (recommended)
+# npm install @openfn/language-python
+# Then in your job:
+# const { run_openfn_job } = require('event-orgunit-custom-code/adapters/openfn_adapter')
+
+# Example openfn job.yml:
+#
+# job:
+#   name: "event-orgunit-custom-code"
+#   description: "Transform DHIS2 events by replacing orgUnit UID with code_bunec"
+#   triggers:
+#     - type: "webhook"
+#   steps:
+#     - name: "transform-events"
+#       language: "python"
+#       code: |
+#         from adapters.openfn_adapter import run_openfn_job
+#         state = {}
+#         configuration = {
+#           "DHIS2_BASE_URL": "https://your-dhis2.org/api",
+#           "DHIS2_USER": "username",
+#           "DHIS2_PASS": "password",
+#           "ATTRIBUTE_CODE": "code_bunec",
+#           "EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy&fields=event,orgUnit,program,programStage,dataValues,status"
+#         }
+#         state = run_openfn_job(state, configuration)
+#         print(state)
+#
+#   # Or use shell adaptor with the CLI script:
+#   # language: "shell"
+#   # code: |
+#   #   echo '{"state": {}, "configuration": {...}}' | python3 openfn-event-orgunit-custom-code.py
+
+# Configuration options (all optional, can be set via environment variables):
+# - DHIS2_BASE_URL: DHIS2 API base URL
+# - DHIS2_USER: DHIS2 username
+# - DHIS2_PASS: DHIS2 password
+# - ATTRIBUTE_CODE: Org unit attribute code (default: code_bunec)
+# - EVENTS_QUERY_PARAMS: Query parameters for events endpoint
+# - MAPPING_CSV_PATH: Path to CSV mapping file (optional, bypasses DHIS2 attribute fetch)
+# - MAPPING_CSV_DELIMITER: CSV delimiter (default: ,)
+# - MAPPING_CSV_UID_COL: Column name for orgUnit UID (default: orgUnit_uid)
+# - MAPPING_CSV_CODE_COL: Column name for custom code (default: custom_code)
+
+# Input state:
+# {
+#   "data": [ ...events... ],  # optional: events from previous step
+#   "metadata": { ... }         # optional: metadata from previous step
+# }
+
+# Output state:
+# {
+#   "data": [ ...transformed events... ],
+#   "metadata": {
+#     "totalEvents": 100,
+#     "replacedCount": 95,
+#     "missingCount": 5
+#   }
+# }

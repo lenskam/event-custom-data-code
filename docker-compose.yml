@@ -1,0 +1,39 @@
+# docker-compose.yml for event-orgunit-custom-code mediator
+# Deploy: docker compose --env-file .env up -d
+# View logs: docker compose logs -f
+#
+# For CSV mapping: place mapping.csv in ./mapping/ and uncomment volumes section
+
+version: '3.8'
+
+services:
+  event-orgunit-custom-code:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: event-orgunit-custom-code
+    restart: unless-stopped
+    env_file:
+      - .env
+    # Optional: Mount CSV mapping file (create ./mapping/mapping.csv from mapping.csv.example)
+    # volumes:
+    #   - ./mapping:/app/mapping:ro
+    # No exposed ports - mediator is invoked via OpenHIM channel HTTP call
+    # The container runs the script on stdin/stdout when triggered
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Health check - verify the script can start
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import requests; print('OK')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+networks:
+  default:
+    name: openhim-network
+    external: true

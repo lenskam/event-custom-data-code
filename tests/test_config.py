@@ -1,0 +1,155 @@
+"""
+Unit tests for config module.
+"""
+
+import os
+from unittest.mock import patch
+
+import pytest
+
+
+class TestReadConfig:
+    """Tests for read_config function."""
+
+    def test_read_config_defaults(self):
+        """Test reading config with default values."""
+        from core.config import read_config
+
+        with patch.dict(os.environ, {}, clear=True):
+            config = read_config()
+
+        assert config["dhis2_base_url"] == "https://165.211.23.6:5000/dhis2-api"
+        assert config["attribute_code"] == "code_bunec"
+        assert config["events_query_params"] == ""
+        assert config["dhis2_user"] == ""
+        assert config["dhis2_pass"] == ""
+        assert config["mapping_csv_path"] == ""
+        assert config["mapping_csv_delimiter"] == ","
+        assert config["mapping_csv_uid_col"] == "orgUnit_uid"
+        assert config["mapping_csv_code_col"] == "custom_code"
+
+    def test_read_config_from_env(self):
+        """Test reading config from environment variables."""
+        from core.config import read_config
+
+        env_vars = {
+            "DHIS2_BASE_URL": "https://custom.dhis2.org/api",
+            "ATTRIBUTE_CODE": "custom_attr",
+            "EVENTS_QUERY_PARAMS": "program=test&orgUnit=test",
+            "DHIS2_USER": "customuser",
+            "DHIS2_PASS": "custompass",
+            "MAPPING_CSV_PATH": "/custom/path.csv",
+            "MAPPING_CSV_DELIMITER": ";",
+            "MAPPING_CSV_UID_COL": "uid",
+            "MAPPING_CSV_CODE_COL": "code",
+        }
+
+        with patch.dict(os.environ, env_vars, clear=True):
+            config = read_config()
+
+        assert config["dhis2_base_url"] == "https://custom.dhis2.org/api"
+        assert config["attribute_code"] == "custom_attr"
+        assert config["events_query_params"] == "program=test&orgUnit=test"
+        assert config["dhis2_user"] == "customuser"
+        assert config["dhis2_pass"] == "custompass"
+        assert config["mapping_csv_path"] == "/custom/path.csv"
+        assert config["mapping_csv_delimiter"] == ";"
+        assert config["mapping_csv_uid_col"] == "uid"
+        assert config["mapping_csv_code_col"] == "code"
+
+    def test_read_config_with_overrides(self):
+        """Test reading config with overrides."""
+        from core.config import read_config
+
+        with patch.dict(os.environ, {"DHIS2_BASE_URL": "https://env.dhis2.org/api"}, clear=True):
+            config = read_config(overrides={"dhis2_base_url": "https://override.dhis2.org/api"})
+
+        assert config["dhis2_base_url"] == "https://override.dhis2.org/api"
+
+    def test_read_config_overrides_env(self):
+        """Test that overrides take precedence over environment variables."""
+        from core.config import read_config
+
+        env_vars = {
+            "DHIS2_BASE_URL": "https://env.dhis2.org/api",
+            "ATTRIBUTE_CODE": "env_attr",
+        }
+
+        with patch.dict(os.environ, env_vars, clear=True):
+            config = read_config(overrides={
+                "dhis2_base_url": "https://override.dhis2.org/api",
+                "attribute_code": "override_attr",
+            })
+
+        assert config["dhis2_base_url"] == "https://override.dhis2.org/api"
+        assert config["attribute_code"] == "override_attr"
+
+
+class TestValidateConfig:
+    """Tests for validate_config function."""
+
+    def test_validate_config_valid(self):
+        """Test validation with valid config."""
+        from core.config import validate_config
+
+        config = {
+            "dhis2_base_url": "https://test.dhis2.org/api",
+            "attribute_code": "code_bunec",
+            "events_query_params": "program=test&orgUnit=test",
+            "dhis2_user": "testuser",
+            "dhis2_pass": "testpass",
+        }
+
+        error = validate_config(config, require_dhis2_creds=True)
+
+        assert error is None
+
+    def test_validate_config_missing_credentials(self):
+        """Test validation fails when credentials missing."""
+        from core.config import validate_config
+
+        config = {
+            "dhis2_base_url": "https://test.dhis2.org/api",
+            "attribute_code": "code_bunec",
+            "events_query_params": "program=test&orgUnit=test",
+            "dhis2_user": "",
+            "dhis2_pass": "",
+        }
+
+        error = validate_config(config, require_dhis2_creds=True)
+
+        assert error is not None
+        assert "DHIS2_USER and DHIS2_PASS" in error
+
+    def test_validate_config_missing_query_params(self):
+        """Test validation fails when query params missing."""
+        from core.config import validate_config
+
+        config = {
+            "dhis2_base_url": "https://test.dhis2.org/api",
+            "attribute_code": "code_bunec",
+            "events_query_params": "",
+            "dhis2_user": "testuser",
+            "dhis2_pass": "testpass",
+        }
+
+        error = validate_config(config, require_dhis2_creds=True)
+
+        assert error is not None
+        assert "EVENTS_QUERY_PARAMS" in error
+
+    def test_validate_config_no_dhis2_creds_required(self):
+        """Test validation passes without creds when not required."""
+        from core.config import validate_config
+
+        config = {
+            "dhis2_base_url": "https://test.dhis2.org/api",
+            "attribute_code": "code_bunec",
+            "events_query_params": "program=test&orgUnit=test",
+            "dhis2_user": "",
+            "dhis2_pass": "",
+        }
+
+        error = validate_config(config, require_dhis2_creds=False)
+
+        assert error is None

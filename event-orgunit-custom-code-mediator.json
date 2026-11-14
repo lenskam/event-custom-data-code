@@ -1,0 +1,47 @@
+{
+  "name": "event-orgunit-custom-code",
+  "version": "1.0.0",
+  "description": "Transforms DHIS2 events by replacing orgUnit UID with a custom code (e.g., code_bunec). Supports CSV mapping file or DHIS2 attribute fetch.",
+  "mediators": [
+    {
+      "name": "event-orgunit-custom-code",
+      "type": "script",
+      "displayName": "Event OrgUnit Custom Code Transformer",
+      "description": "Fetches events from DHIS2, replaces orgUnit UID with custom code from CSV mapping or DHIS2 attribute (code_bunec)",
+      "config": {
+        "language": "python",
+        "scripts": [
+          {
+            "name": "Transform events orgUnit to custom code",
+            "type": "exec",
+            "content": "python3 /app/event-orgunit-custom-code.py",
+            "language": "python"
+          }
+        ],
+        "globals": {
+          "DHIS2_BASE_URL": "https://165.211.23.6:5000/dhis2-api",
+          "ATTRIBUTE_CODE": "code_bunec",
+          "EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy&fields=event,orgUnit,program,programStage,dataValues,status",
+          "MAPPING_CSV_PATH": "",
+          "MAPPING_CSV_DELIMITER": ",",
+          "MAPPING_CSV_UID_COL": "orgUnit_uid",
+          "MAPPING_CSV_CODE_COL": "custom_code"
+        }
+      }
+    }
+  ],
+  "channels": [
+    {
+      "name": "event-orgunit-custom-code-channel",
+      "description": "Channel to invoke event-orgunit-custom-code mediator",
+      "urlPattern": "/event-orgunit-custom-code",
+      "mediator": "event-orgunit-custom-code",
+      "status": "Active",
+      "allowUnknown": false,
+      "request": {
+        "method": "POST",
+        "contentType": "application/json"
+      }
+    }
+  ]
+}
