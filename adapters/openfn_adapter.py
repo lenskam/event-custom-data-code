@@ -94,13 +94,35 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
     """
     logger.info("Starting openfn job: event-orgunit-custom-code")
 
+    # Normalize configuration keys: openfn typically uses UPPER_CASE env var names
+    # but our config uses lowercase_with_underscores
+    key_mapping = {
+        'DHIS2_BASE_URL': 'dhis2_base_url',
+        'DHIS2_USER': 'dhis2_user',
+        'DHIS2_PASS': 'dhis2_pass',
+        'ATTRIBUTE_CODE': 'attribute_code',
+        'EVENTS_QUERY_PARAMS': 'events_query_params',
+        'MAPPING_CSV_PATH': 'mapping_csv_path',
+        'MAPPING_CSV_DELIMITER': 'mapping_csv_delimiter',
+        'MAPPING_CSV_UID_COL': 'mapping_csv_uid_col',
+        'MAPPING_CSV_CODE_COL': 'mapping_csv_code_col',
+    }
+    normalized_config = {}
+    for k, v in configuration.items():
+        normalized_key = key_mapping.get(k, k.lower())
+        normalized_config[normalized_key] = v
+
     # Merge configuration with environment variables
     # Configuration from openfn takes precedence over env vars
     config = read_config()
-    config.update(configuration)
+    config.update(normalized_config)
 
-    # Validate required config
-    error = validate_config(config, require_dhis2_creds=True)
+    # Check if events are provided in state (bypasses DHIS2 fetch)
+    events_in_state = state.get('data') is not None
+
+    # Validate required config - only require DHIS2 creds if we need to fetch from DHIS2
+    require_dhis2_creds = not events_in_state
+    error = validate_config(config, require_dhis2_creds=require_dhis2_creds)
     if error:
         raise ValueError(f"Configuration error: {error}")
 
