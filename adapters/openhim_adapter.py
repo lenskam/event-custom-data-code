@@ -2,6 +2,19 @@
 OpenHIM adapter for event-orgunit-custom-code mediator.
 
 Handles the OpenHIM mediator protocol: reads JSON from stdin, writes JSON to stdout.
+Supports multiple DHIS2 auth methods:
+- Basic Auth (dhis2_user/dhis2_pass)
+- PAT Bearer token (dhis2_pat)
+- Credentials passed via OpenHIM message config overrides
+
+Sync confirmation modes:
+- dhis2_get: Sync confirmed when events successfully fetched from DHIS2 (200 OK) [DEFAULT]
+- target_post: Sync confirmed only when target system POST returns 200 OK (legacy, requires TARGET_SYSTEM_URL)
+
+Target system routing:
+- If TARGET_SYSTEM_CHANNEL is configured, the mediator includes channel info in response
+- OpenHIM core routes transformed events to the target system via this channel
+- The mediator does NOT make direct HTTP calls to the target system
 """
 
 import json
@@ -9,10 +22,11 @@ import logging
 import sys
 from typing import Any, Dict, Optional
 
-from core.config import read_config, validate_config
+from core.config import read_config, validate_config, load_dotenv
 from core.dhis2_client import DHIS2Client
-from core.mapping import load_csv_mapping, fetch_orgunit_attribute_map
-from core.transformer import transform_events
+from core.mapping import resolve_attribute_map, resolve_cec_map, resolve_dataelement_map, resolve_option_map, MappingConfigurationError
+from core.transformer import transform_events, transform_data_values
+from core.sync_log import create_sync_log_manager
 
 logger = logging.getLogger(__name__)
 
@@ -34,50 +48,173 @@ def run_mediator(config_overrides: Optional[Dict] = None) -> int:
     Run the mediator core logic.
 
     Args:
-        config_overrides: Optional config overrides (e.g., from incoming message)
+        config_overrides: Optional config overrides (e.g., from incoming OpenHIM message config)
 
     Returns:
         Exit code (0 for success, 1 for error)
     """
     try:
-        # Read configuration
+        # Load .env file if present (existing env vars win)
+        load_dotenv()
+
+        # Read configuration (env vars + OpenHIM message overrides)
         config = read_config(config_overrides)
 
-        # Validate required config
+        # Validate required config - need DHIS2 creds unless using CSV mapping only
+        # (CSV mapping still needs DHIS2 for events fetching unless events in state)
         error = validate_config(config, require_dhis2_creds=True)
         if error:
             error_result = {'error': 'Missing configuration', 'message': error}
             print(json.dumps(error_result))
             return 1
 
-        # Load CSV mapping if provided (bypasses DHIS2 attribute fetch)
-        attr_map = load_csv_mapping(config)
-        use_csv_mapping = bool(attr_map)
+        # Initialize DHIS2 client from config (supports Basic Auth, PAT, or OpenHIM-passed creds)
+        client = DHIS2Client.from_config(config)
 
-        # Initialize DHIS2 client (needed for events fetching, and for attribute map if not using CSV)
-        client = DHIS2Client(
-            base_url=config['dhis2_base_url'],
-            username=config['dhis2_user'],
-            password=config['dhis2_pass']
-        )
+        # Resolve the org unit mapping. When MAPPING_CSV_PATH is configured the
+        # CSV is the only source - DHIS2 organisationUnits is never queried.
+        attr_map, mapping_source = resolve_attribute_map(client, config)
+        logger.info(f"Resolved {len(attr_map)} org unit mappings from {mapping_source}")
 
-        # Fetch org unit attribute map from DHIS2 if not using CSV mapping
-        if not use_csv_mapping:
-            logger.info("No CSV mapping provided, fetching org unit attributes from DHIS2")
-            attr_map = fetch_orgunit_attribute_map(client, config['attribute_code'])
+        # Resolve the CEC attribute mapping from DHIS2 (always from DHIS2, no CSV fallback)
+        # Skip CEC when CSV mapping is configured - CSV is authoritative, no DHIS2 calls allowed
+        csv_path = (config.get('mapping_csv_path') or '').strip()
+        if csv_path:
+            cec_map = {}
+            cec_source = 'skipped (CSV configured)'
+            transform_cec = False
+            logger.info("CEC resolution skipped - CSV mapping is authoritative")
         else:
-            logger.info("Using CSV mapping for orgUnit -> custom code transformation")
+            transform_cec = config.get('transform_cec', True)
+            cec_map, cec_source = resolve_cec_map(client, config)
+            logger.info(f"Resolved {len(cec_map)} CEC mappings from {cec_source} (transform_cec={transform_cec})")
 
-        # Fetch events from DHIS2
-        events = fetch_events(client, config['events_query_params'])
+        # Resolve DataElement mapping from CSV (Phase 6)
+        transform_dataelements = config.get('transform_dataelements', True)
+        dataelement_map, de_source = resolve_dataelement_map(config)
+        logger.info(f"Resolved {len(dataelement_map)} DataElement mappings from {de_source} (transform_dataelements={transform_dataelements})")
 
-        # Transform events
-        result = transform_events(events, attr_map)
+        # Resolve Option mapping from CSV (Phase 6)
+        transform_options = config.get('transform_options', True)
+        option_map, opt_source = resolve_option_map(config)
+        logger.info(f"Resolved {len(option_map)} Option mappings from {opt_source} (transform_options={transform_options})")
 
-        # Output result to stdout (OpenHIM captures this)
+        # Fetch events from DHIS2 - use EVENT_QUERY_DEFAULT if set, otherwise fall back to EVENTS_QUERY_PARAMS
+        query_params = config.get('event_query_default') or config.get('events_query_params')
+        events = fetch_events(client, query_params, config.get('page_size', '1000'))
+
+        # Capture original orgUnit UIDs before transformation (needed for sync log)
+        original_org_units = {event.get('event'): event.get('orgUnit') for event in events}
+
+        # Transform events (orgUnit replacement + CEC attachment)
+        result = transform_events(events, attr_map, cec_map=cec_map, transform_cec=transform_cec)
+
+        # Transform data element IDs and option codes in dataValues (Phase 6)
+        de_result = transform_data_values(
+            result['events'],
+            dataelement_map=dataelement_map,
+            option_map=option_map,
+            transform_dataelements=transform_dataelements,
+            transform_options=transform_options
+        )
+        result['events'] = de_result['events']
+        result['metadata'].update(de_result['metadata'])
+
+        # --- Sync Log Integration ---
+        sync_manager = create_sync_log_manager(config)
+        target_system_name = config.get('target_system_name', 'SIGEC-BUNEC')
+        sync_confirmation_mode = config.get('sync_confirmation_mode', 'dhis2_get')
+        target_system_channel = config.get('target_system_channel', '')
+
+        synced_count = 0
+        skipped_count = 0
+        failed_count = 0
+
+        # Process each transformed event for sync logging
+        for event in result['events']:
+            event_uid = event.get('event')
+            org_unit_uid = original_org_units.get(event_uid, event.get('orgUnit'))
+
+            # 1. Check for duplicate
+            existing = sync_manager.check_duplicate(event, org_unit_uid)
+
+            if existing and existing['status'] in ('synced', 'pending'):
+                # Duplicate detected - resolve action
+                action = sync_manager.resolve_duplicate_action(event, existing)
+
+                if action == 'skip':
+                    logger.info(f"Skipping duplicate event {event_uid}")
+                    skipped_count += 1
+                    continue
+                elif action == 'force':
+                    logger.info(f"Force sync for event {event_uid}")
+                    # Continue to sync without checking
+
+            # 2. Log sync attempt
+            log_id = sync_manager.log_sync_attempt(
+                event=event,
+                org_unit_uid=org_unit_uid,
+                target_system=target_system_name,
+                request_payload=event,
+                status='pending'
+            )
+
+            # 3. Confirm sync based on mode
+            if sync_confirmation_mode == 'dhis2_get':
+                # Sync confirmed by successful DHIS2 GET (events fetched = 200 OK)
+                # The fact that we got here means fetch_events succeeded (200 OK)
+                sync_manager.update_sync_result(log_id, 200, 'Events fetched from DHIS2')
+                synced_count += 1
+                logger.info(f"Event {event_uid} synced (DHIS2 GET 200 OK)")
+            else:
+                # Legacy mode: sync confirmed only on target system POST 200 OK
+                # This requires TARGET_SYSTEM_URL to be configured
+                target_url = config.get('target_system_url', '')
+                if target_url:
+                    # In legacy mode, we would POST to target system
+                    # But mediator should not make direct HTTP calls
+                    # Instead, we log that target POST is needed
+                    logger.warning(
+                        f"Legacy sync_confirmation_mode=target_post requires direct POST to target. "
+                        f"Use OpenHIM channel routing instead. Event {event_uid} marked pending."
+                    )
+                    sync_manager.update_sync_result(
+                        log_id, 0, '',
+                        'Legacy mode: target POST required but mediator uses OpenHIM channel routing'
+                    )
+                    failed_count += 1
+                else:
+                    logger.error(
+                        f"Legacy sync_confirmation_mode=target_post but TARGET_SYSTEM_URL not configured. "
+                        f"Event {event_uid} failed."
+                    )
+                    sync_manager.update_sync_result(
+                        log_id, 0, '',
+                        'TARGET_SYSTEM_URL not configured for legacy target_post mode'
+                    )
+                    failed_count += 1
+
+        # Add sync metadata to result
+        result['metadata']['syncedCount'] = synced_count
+        result['metadata']['skippedCount'] = skipped_count
+        result['metadata']['failedCount'] = failed_count
+        result['metadata']['syncStats'] = sync_manager.get_sync_stats()
+        result['metadata']['syncConfirmationMode'] = sync_confirmation_mode
+        result['metadata']['cecReplacedCount'] = result['metadata'].get('cecReplacedCount', 0)
+        result['metadata']['cecMissingCount'] = result['metadata'].get('cecMissingCount', 0)
+        result['metadata']['cecTransformEnabled'] = transform_cec
+
+        # Add OpenHIM channel routing info for target system
+        if target_system_channel:
+            result['metadata']['targetSystemChannel'] = target_system_channel
+            logger.info(f"Target system channel configured: {target_system_channel}")
+
+        # Output result to stdout (OpenHIM captures this and routes to target channel if configured)
         print(json.dumps(result, ensure_ascii=False))
 
-        logger.info(f"Transformation complete: replaced={result['metadata']['replacedCount']}, missing={result['metadata']['missingCount']}")
+        logger.info(f"Transformation complete: replaced={result['metadata']['replacedCount']}, "
+                    f"missing={result['metadata']['missingCount']}, "
+                    f"synced={synced_count}, skipped={skipped_count}, failed={failed_count}")
         return 0
 
     except Exception as e:
@@ -90,9 +227,9 @@ def run_mediator(config_overrides: Optional[Dict] = None) -> int:
         return 1
 
 
-def fetch_events(client: DHIS2Client, query_params: str) -> list:
+def fetch_events(client: DHIS2Client, query_params: str, page_size: str = '1000') -> list:
     """Fetch events from DHIS2 with given query parameters."""
-    logger.info(f"Fetching events with params: {query_params}")
+    logger.info(f"Fetching events with params")
 
     # Parse query params string into dict
     params = {}
@@ -100,7 +237,15 @@ def fetch_events(client: DHIS2Client, query_params: str) -> list:
         for pair in query_params.split('&'):
             if '=' in pair:
                 k, v = pair.split('=', 1)
-                params[k] = v
+                # programStage can be repeatable: programStage=id1&programStage=id2
+                if k == 'programStage':
+                    params.setdefault('programStage', []).append(v)
+                else:
+                    params[k] = v
+
+    # Flatten programStage list back to string if there are multiple values
+    if 'programStage' in params and isinstance(params['programStage'], list):
+        params['programStage'] = '&programStage='.join(params['programStage'])
 
     # Ensure we get the orgUnit field in response
     if 'fields' not in params:
@@ -108,11 +253,15 @@ def fetch_events(client: DHIS2Client, query_params: str) -> list:
     elif 'orgUnit' not in params['fields']:
         params['fields'] += ',orgUnit'
 
+    # DHIS2 ignores paging=false - pageSize controls the number of results
     params['paging'] = 'false'
+    if 'pageSize' not in params:
+        params['pageSize'] = page_size
 
     try:
-        result = client.get('api/events', params=params)
-        events = result.get('events', [])
+        result = client.get('tracker/events', params=params)
+        # The tracker API returns "instances"; the classic API returns "events"
+        events = result.get('instances') or result.get('events') or []
     except Exception as e:
         logger.error(f"Failed to fetch events: {e}")
         raise

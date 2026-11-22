@@ -1,0 +1,16 @@
+[Unit]
+Description=Daily event export timer for event-orgunit-custom-code mediator
+
+[Timer]
+# Run daily at 2:00 AM
+OnCalendar=daily at 02:00:00
+Persistent=true
+
+# Alternative: Run every 6 hours
+# OnCalendar=*:00/6
+
+# Run with randomized start to avoid stampede (0-30 minutes after 2 AM)
+# RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

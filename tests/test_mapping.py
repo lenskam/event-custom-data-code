@@ -99,9 +99,124 @@ class TestLoadCsvMapping:
 
         assert result == {}
 
-    def test_load_csv_mapping_nonexistent_file(self):
-        """Test loading CSV with nonexistent file returns empty dict."""
+    def test_load_csv_mapping_case_insensitive_column_names(self):
+        """Header column names match case-insensitively.
+
+        The shipped mapping.csv uses 'orgunit_uid' (lowercase) while the
+        default config expects 'orgUnit_uid' - the columns must still match.
+        """
         from core.mapping import load_csv_mapping
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
+            f.write("orgunit_uid,custom_code\n")
+            f.write("TXOrkshA5jJ,LTYASO001\n")
+            f.write("hzc0KeiErBl,LTDEAN001\n")
+            temp_path = f.name
+
+        try:
+            config = {
+                "mapping_csv_path": temp_path,
+                "mapping_csv_delimiter": ",",
+                "mapping_csv_uid_col": "orgUnit_uid",
+                "mapping_csv_code_col": "custom_code",
+            }
+
+            result = load_csv_mapping(config)
+
+            assert len(result) == 2
+            assert result["TXOrkshA5jJ"] == "LTYASO001"
+            assert result["hzc0KeiErBl"] == "LTDEAN001"
+        finally:
+            Path(temp_path).unlink()
+
+    def test_load_csv_mapping_ignores_bom(self):
+        """A UTF-8 BOM on the header line does not break column matching."""
+        from core.mapping import load_csv_mapping
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False,
+                                         encoding="utf-8-sig") as f:
+            f.write("orgunit_uid,custom_code\n")
+            f.write("abc,CODE1\n")
+            temp_path = f.name
+
+        try:
+            config = {
+                "mapping_csv_path": temp_path,
+                "mapping_csv_delimiter": ",",
+                "mapping_csv_uid_col": "orgUnit_uid",
+                "mapping_csv_code_col": "custom_code",
+            }
+
+            result = load_csv_mapping(config)
+
+            assert result == {"abc": "CODE1"}
+        finally:
+            Path(temp_path).unlink()
+
+    def test_load_csv_mapping_resolves_relative_path_against_package_dir(self):
+        """A relative CSV path also resolves against the mediator package dir.
+
+        'MAPPING_CSV_PATH=mapping.csv' must keep working no matter which
+        directory the mediator is invoked from.
+        """
+        from core.mapping import load_csv_mapping
+
+        package_dir = Path(__file__).resolve().parent.parent
+        csv_name = "mapping.csv"
+        assert (package_dir / csv_name).exists(), "expected the shipped mapping.csv"
+
+        # Simulate being invoked from an unrelated working directory
+        with tempfile.TemporaryDirectory() as tmp:
+            import os
+            original_cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                config = {
+                    "mapping_csv_path": csv_name,
+                    "mapping_csv_delimiter": ",",
+                    "mapping_csv_uid_col": "orgUnit_uid",
+                    "mapping_csv_code_col": "custom_code",
+                }
+
+                result = load_csv_mapping(config)
+            finally:
+                os.chdir(original_cwd)
+
+        assert len(result) > 0
+
+    def test_load_csv_mapping_missing_columns_raises(self):
+        """A CSV lacking the configured columns is an error, not an empty map.
+
+        Silently returning {} would make the mediator fall back to a DHIS2
+        organisationUnits fetch even though a CSV was explicitly configured.
+        """
+        from core.mapping import load_csv_mapping
+        from core.mapping import MappingConfigurationError
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
+            f.write("something,else\n")
+            f.write("abc,CODE1\n")
+            temp_path = f.name
+
+        try:
+            config = {
+                "mapping_csv_path": temp_path,
+                "mapping_csv_delimiter": ",",
+                "mapping_csv_uid_col": "orgUnit_uid",
+                "mapping_csv_code_col": "custom_code",
+            }
+
+            with pytest.raises(MappingConfigurationError) as exc:
+                load_csv_mapping(config)
+
+            assert "orgUnit_uid" in str(exc.value)
+        finally:
+            Path(temp_path).unlink()
+
+    def test_load_csv_mapping_missing_file_raises(self):
+        """A configured CSV path that does not exist is an error."""
+        from core.mapping import load_csv_mapping
+        from core.mapping import MappingConfigurationError
 
         config = {
             "mapping_csv_path": "/nonexistent/path.csv",
@@ -110,9 +225,8 @@ class TestLoadCsvMapping:
             "mapping_csv_code_col": "custom_code",
         }
 
-        result = load_csv_mapping(config)
-
-        assert result == {}
+        with pytest.raises(MappingConfigurationError):
+            load_csv_mapping(config)
 
     def test_load_csv_mapping_skips_empty_rows(self):
         """Test that empty rows in CSV are skipped."""
@@ -159,7 +273,7 @@ class TestFetchOrgunitAttributeMap:
         # Verify the client was called correctly
         mock_dhis2_client.get.assert_called_once()
         call_args = mock_dhis2_client.get.call_args
-        assert "orgUnits" in call_args[0][0]
+        assert "organisationUnits" in call_args[0][0]
         assert call_args[1]["params"]["filter"] == "attributeValues.attribute.code:eq:code_bunec"
 
     def test_fetch_orgunit_attribute_map_with_attribute_id(self, fresh_mock_dhis2_client):

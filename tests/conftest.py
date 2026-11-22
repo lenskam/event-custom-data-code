@@ -38,7 +38,7 @@ def mock_dhis2_client(sample_dhis2_responses):
     client = MagicMock()
 
     def mock_get(endpoint, params=None):
-        if "orgUnits" in endpoint:
+        if "organisationUnits" in endpoint or "orgUnits" in endpoint:
             return sample_dhis2_responses["orgUnits"]
         elif "events" in endpoint:
             return sample_dhis2_responses["events"]
@@ -67,6 +67,20 @@ def sample_config():
         "mapping_csv_delimiter": ",",
         "mapping_csv_uid_col": "orgUnit_uid",
         "mapping_csv_code_col": "custom_code",
+        # Phase 5: CEC
+        "cec_attribute_code": "cec",
+        "transform_cec": True,
+        # Phase 6: DataElement & Option
+        "dataelement_mapping_csv_path": "",
+        "dataelement_mapping_csv_delimiter": ",",
+        "dataelement_mapping_dhis2_col": "dhis2_id",
+        "dataelement_mapping_sigec_col": "sigec_id",
+        "transform_dataelements": True,
+        "option_mapping_csv_path": "",
+        "option_mapping_csv_delimiter": ",",
+        "option_mapping_dhis2_col": "dhis2_option_code",
+        "option_mapping_sigec_col": "sigec_option_code",
+        "transform_options": True,
     }
 
 
@@ -78,4 +92,32 @@ def sample_attr_map():
         "O6uvpzGd5pu": "BUNEC002",
         "fdc6uOvgoji": "BUNEC003",
         "lc3eMKPLqoK": "BUNEC004",
+    }
+
+
+@pytest.fixture
+def sample_cec_map():
+    """Sample CEC map for testing."""
+    return {
+        "cfCqpzvsgXZ": "CEC001",
+        "O6uvpzGd5pu": "CEC002",
+        "fdc6uOvgoji": "CEC003",
+    }
+
+
+@pytest.fixture
+def sample_dataelement_map():
+    """Sample DataElement map for testing."""
+    return {
+        "de1": "SIGEC_DE_001",
+        "de2": "SIGEC_DE_002",
+    }
+
+
+@pytest.fixture
+def sample_option_map():
+    """Sample Option map for testing."""
+    return {
+        "ANC1": "SIGEC_ANC_1",
+        "DEL1": "SIGEC_DEL_1",
     }

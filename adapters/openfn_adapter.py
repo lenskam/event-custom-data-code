@@ -18,6 +18,7 @@ The job receives:
     "dhis2_base_url": "...",
     "dhis2_user": "...",
     "dhis2_pass": "...",
+    "dhis2_pat": "...",        # Personal Access Token (Bearer)
     "attribute_code": "code_bunec",
     "events_query_params": "...",
     "mapping_csv_path": "...",  # optional
@@ -32,6 +33,11 @@ Returns:
     "metadata": {...}
   }
 }
+
+Auth Methods (priority order):
+1. dhis2_pat (PAT Bearer token) - recommended for automation
+2. dhis2_user + dhis2_pass (Basic Auth)
+3. Credentials passed via OpenHIM channel (if applicable)
 """
 
 import json
@@ -39,20 +45,17 @@ import logging
 import sys
 from typing import Any, Dict, List, Optional
 
-# Add parent directory to path for imports
-sys.path.insert(0, '/home/kamdemlens/projects/intero-DHIS2-SIGEC/IT Special Consultant - Interopérabilité DHIS2-SIGEC 2026/src/openhim-mediators/event-orgunit-custom-code')
-
-from core.config import read_config, validate_config
+from core.config import read_config, validate_config, load_dotenv
 from core.dhis2_client import DHIS2Client
-from core.mapping import load_csv_mapping, fetch_orgunit_attribute_map
-from core.transformer import transform_events
+from core.mapping import resolve_attribute_map, resolve_cec_map, resolve_dataelement_map, resolve_option_map, MappingConfigurationError
+from core.transformer import transform_events, transform_data_values
 
 logger = logging.getLogger(__name__)
 
 
-def fetch_events(client: DHIS2Client, query_params: str) -> List[Dict[str, Any]]:
+def fetch_events(client: DHIS2Client, query_params: str, page_size: str = '1000') -> List[Dict[str, Any]]:
     """Fetch events from DHIS2 with given query parameters."""
-    logger.info(f"Fetching events with params: {query_params}")
+    logger.info(f"Fetching events with params")
 
     # Parse query params string into dict
     params = {}
@@ -60,7 +63,15 @@ def fetch_events(client: DHIS2Client, query_params: str) -> List[Dict[str, Any]]
         for pair in query_params.split('&'):
             if '=' in pair:
                 k, v = pair.split('=', 1)
-                params[k] = v
+                # programStage can be repeatable: programStage=id1&programStage=id2
+                if k == 'programStage':
+                    params.setdefault('programStage', []).append(v)
+                else:
+                    params[k] = v
+
+    # Flatten programStage list back to string if there are multiple values
+    if 'programStage' in params and isinstance(params['programStage'], list):
+        params['programStage'] = '&programStage='.join(params['programStage'])
 
     # Ensure we get the orgUnit field in response
     if 'fields' not in params:
@@ -68,11 +79,15 @@ def fetch_events(client: DHIS2Client, query_params: str) -> List[Dict[str, Any]]
     elif 'orgUnit' not in params['fields']:
         params['fields'] += ',orgUnit'
 
+    # DHIS2 ignores paging=false - pageSize controls the number of results
     params['paging'] = 'false'
+    if 'pageSize' not in params:
+        params['pageSize'] = page_size
 
     try:
-        result = client.get('api/events', params=params)
-        events = result.get('events', [])
+        result = client.get('tracker/events', params=params)
+        # The tracker API returns "instances"; the classic API returns "events"
+        events = result.get('instances') or result.get('events') or []
     except Exception as e:
         logger.error(f"Failed to fetch events: {e}")
         raise
@@ -94,18 +109,38 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
     """
     logger.info("Starting openfn job: event-orgunit-custom-code")
 
+    # Load .env file if present (existing env vars and job configuration win)
+    load_dotenv()
+
     # Normalize configuration keys: openfn typically uses UPPER_CASE env var names
     # but our config uses lowercase_with_underscores
     key_mapping = {
         'DHIS2_BASE_URL': 'dhis2_base_url',
         'DHIS2_USER': 'dhis2_user',
         'DHIS2_PASS': 'dhis2_pass',
+        'DHIS2_PAT': 'dhis2_pat',
+        'DHIS2_PAGE_SIZE': 'page_size',
+        'OPENHIM_DHIS2_CHANNEL': 'openhim_dhis2_channel',
         'ATTRIBUTE_CODE': 'attribute_code',
+        'ATTRIBUTE_ID': 'attribute_id',
         'EVENTS_QUERY_PARAMS': 'events_query_params',
+        'EVENT_QUERY_DEFAULT': 'event_query_default',
         'MAPPING_CSV_PATH': 'mapping_csv_path',
         'MAPPING_CSV_DELIMITER': 'mapping_csv_delimiter',
         'MAPPING_CSV_UID_COL': 'mapping_csv_uid_col',
         'MAPPING_CSV_CODE_COL': 'mapping_csv_code_col',
+        'CEC_ATTRIBUTE_CODE': 'cec_attribute_code',
+        'TRANSFORM_CEC': 'transform_cec',
+        'DATAELEMENT_MAPPING_CSV_PATH': 'dataelement_mapping_csv_path',
+        'DATAELEMENT_MAPPING_CSV_DELIMITER': 'dataelement_mapping_csv_delimiter',
+        'DATAELEMENT_MAPPING_DHIS2_COL': 'dataelement_mapping_dhis2_col',
+        'DATAELEMENT_MAPPING_SIGEC_COL': 'dataelement_mapping_sigec_col',
+        'TRANSFORM_DATAELEMENTS': 'transform_dataelements',
+        'OPTION_MAPPING_CSV_PATH': 'option_mapping_csv_path',
+        'OPTION_MAPPING_CSV_DELIMITER': 'option_mapping_csv_delimiter',
+        'OPTION_MAPPING_DHIS2_COL': 'option_mapping_dhis2_col',
+        'OPTION_MAPPING_SIGEC_COL': 'option_mapping_sigec_col',
+        'TRANSFORM_OPTIONS': 'transform_options',
     }
     normalized_config = {}
     for k, v in configuration.items():
@@ -126,36 +161,61 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
     if error:
         raise ValueError(f"Configuration error: {error}")
 
-    # Load CSV mapping if provided (bypasses DHIS2 attribute fetch)
-    attr_map = load_csv_mapping(config)
-    use_csv_mapping = bool(attr_map)
+    # Initialize DHIS2 client from config (supports PAT, Basic Auth, or OpenHIM-passed creds)
+    client = DHIS2Client.from_config(config)
 
-    # Initialize DHIS2 client
-    client = DHIS2Client(
-        base_url=config['dhis2_base_url'],
-        username=config['dhis2_user'],
-        password=config['dhis2_pass']
-    )
+    # Resolve the org unit mapping. When MAPPING_CSV_PATH is configured the
+    # CSV is the only source - DHIS2 organisationUnits is never queried.
+    attr_map, mapping_source = resolve_attribute_map(client, config)
+    logger.info(f"Resolved {len(attr_map)} org unit mappings from {mapping_source}")
 
-    # Fetch org unit attribute map from DHIS2 if not using CSV mapping
-    if not use_csv_mapping:
-        logger.info("No CSV mapping provided, fetching org unit attributes from DHIS2")
-        attr_map = fetch_orgunit_attribute_map(client, config['attribute_code'])
+    # Resolve the CEC attribute mapping from DHIS2 (always from DHIS2, no CSV fallback)
+    # Skip CEC when CSV mapping is configured - CSV is authoritative, no DHIS2 calls allowed
+    csv_path = (config.get('mapping_csv_path') or '').strip()
+    if csv_path:
+        cec_map = {}
+        cec_source = 'skipped (CSV configured)'
+        transform_cec = False
+        logger.info("CEC resolution skipped - CSV mapping is authoritative")
     else:
-        logger.info("Using CSV mapping for orgUnit -> custom code transformation")
+        transform_cec = config.get('transform_cec', True)
+        cec_map, cec_source = resolve_cec_map(client, config)
+        logger.info(f"Resolved {len(cec_map)} CEC mappings from {cec_source} (transform_cec={transform_cec})")
+
+    # Resolve DataElement mapping from CSV (Phase 6)
+    transform_dataelements = config.get('transform_dataelements', True)
+    dataelement_map, de_source = resolve_dataelement_map(config)
+    logger.info(f"Resolved {len(dataelement_map)} DataElement mappings from {de_source} (transform_dataelements={transform_dataelements})")
+
+    # Resolve Option mapping from CSV (Phase 6)
+    transform_options = config.get('transform_options', True)
+    option_map, opt_source = resolve_option_map(config)
+    logger.info(f"Resolved {len(option_map)} Option mappings from {opt_source} (transform_options={transform_options})")
 
     # Determine events source:
     # 1. If state has data, use it (for chaining jobs)
-    # 2. Otherwise fetch from DHIS2 using query params
+    # 2. Otherwise fetch from DHIS2 using query params - prefer EVENT_QUERY_DEFAULT if set
     events = state.get('data')
     if events is None:
         logger.info("No events in state, fetching from DHIS2")
-        events = fetch_events(client, config['events_query_params'])
+        query_params = config.get('event_query_default') or config.get('events_query_params')
+        events = fetch_events(client, query_params, config.get('page_size', '1000'))
     else:
         logger.info(f"Using {len(events)} events from state")
 
-    # Transform events
-    result = transform_events(events, attr_map)
+    # Transform events (orgUnit replacement + CEC attachment)
+    result = transform_events(events, attr_map, cec_map=cec_map, transform_cec=transform_cec)
+
+    # Transform data element IDs and option codes in dataValues (Phase 6)
+    de_result = transform_data_values(
+        result['events'],
+        dataelement_map=dataelement_map,
+        option_map=option_map,
+        transform_dataelements=transform_dataelements,
+        transform_options=transform_options
+    )
+    result['events'] = de_result['events']
+    result['metadata'].update(de_result['metadata'])
 
     # Return updated state
     new_state = {
@@ -164,7 +224,7 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
         'metadata': result['metadata']
     }
 
-    logger.info(f"Transformation complete: replaced={result['metadata']['replacedCount']}, missing={result['metadata']['missingCount']}")
+    logger.info(f"Transformation complete: replaced={result['metadata']['replacedCount']}, missing={result['metadata']['missingCount']}, cecReplaced={result['metadata'].get('cecReplacedCount', 0)}, deReplaced={result['metadata'].get('dataelementReplacedCount', 0)}, optReplaced={result['metadata'].get('optionReplacedCount', 0)}")
     return new_state
 
 

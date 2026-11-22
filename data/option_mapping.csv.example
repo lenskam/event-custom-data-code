@@ -1,0 +1,5 @@
+dhis2_option_code,sigec_option_code
+# Example rows (replace with actual mappings):
+# ANC1,SIGEC_ANC_1
+# DEL1,SIGEC_DEL_1
+# PNC1,SIGEC_PNC_1

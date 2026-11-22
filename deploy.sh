@@ -200,6 +200,13 @@ if [[ -n "$REMOTE_SERVER" ]]; then
     log_info "Copying configuration file..."
     rsync -avz -e "ssh ${SSH_OPTS[*]}" "$ENV_FILE" "$REMOTE_SERVER:$REMOTE_PATH/.env"
 
+    # Copy systemd units for timer-based scheduling (to system directory)
+    log_info "Installing systemd units for scheduled exports..."
+    rsync -avz -e "ssh ${SSH_OPTS[*]}" \
+        systemd/event-orgunit-custom-code.service \
+        systemd/event-orgunit-custom-code.timer \
+        "$REMOTE_SERVER:/etc/systemd/system/"
+
     # Build and start on remote
     log_info "Building and starting on remote..."
     ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose build && docker compose up -d"
@@ -207,9 +214,16 @@ if [[ -n "$REMOTE_SERVER" ]]; then
     if [[ $? -eq 0 ]]; then
         log_success "Remote deployment complete"
 
-        # Verify container is running
+        # Enable and start the systemd timer
+        log_info "Enabling systemd timer..."
+        ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "systemctl daemon-reload && systemctl enable --now event-orgunit-custom-code.timer"
+
+        # Verify container is running and timer is active
         log_info "Verifying container status..."
         ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose ps"
+
+        log_info "Verifying timer status..."
+        ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "systemctl status event-orgunit-custom-code.timer"
     else
         log_error "Remote deployment failed"
         exit 1

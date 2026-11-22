@@ -121,3 +121,204 @@ class TestTransformEventsEdgeCases:
         assert result["metadata"]["replacedCount"] == 3
         for event in result["events"]:
             assert event["orgUnit"] == "BUNEC001"
+
+
+class TestTransformCEC:
+    """Tests for CEC attachment in transform_events."""
+
+    def test_transform_with_cec_map(self, sample_events, sample_attr_map, sample_cec_map):
+        """Test CEC values are attached to events."""
+        from core.transformer import transform_events
+
+        events = sample_events[:3]
+        result = transform_events(events, sample_attr_map, cec_map=sample_cec_map, transform_cec=True)
+
+        assert result["metadata"]["cecReplacedCount"] == 3
+        assert result["metadata"]["cecMissingCount"] == 0
+
+        for event in result["events"]:
+            assert "cec" in event
+            assert event["cec"].startswith("CEC")
+
+    def test_transform_with_cec_missing(self, sample_events, sample_attr_map, sample_cec_map):
+        """Test CEC missing for orgUnits not in cec_map."""
+        from core.transformer import transform_events
+
+        result = transform_events(sample_events, sample_attr_map, cec_map=sample_cec_map, transform_cec=True)
+
+        # evt004 has orgUnit "unknown_org_unit" not in cec_map
+        assert result["metadata"]["cecMissingCount"] == 1
+        assert result["metadata"]["cecReplacedCount"] == 3
+
+    def test_transform_cec_disabled(self, sample_events, sample_attr_map, sample_cec_map):
+        """Test CEC attachment is skipped when transform_cec=False."""
+        from core.transformer import transform_events
+
+        result = transform_events(sample_events, sample_attr_map, cec_map=sample_cec_map, transform_cec=False)
+
+        assert result["metadata"]["cecReplacedCount"] == 0
+        assert result["metadata"]["cecMissingCount"] == 0
+        for event in result["events"]:
+            assert "cec" not in event
+
+    def test_transform_cec_none_map(self, sample_events, sample_attr_map):
+        """Test CEC with None map is handled gracefully."""
+        from core.transformer import transform_events
+
+        result = transform_events(sample_events, sample_attr_map, cec_map=None, transform_cec=True)
+
+        assert result["metadata"]["cecReplacedCount"] == 0
+        assert result["metadata"]["cecMissingCount"] == 0
+
+
+class TestTransformDataValues:
+    """Tests for DataElement and Option transformation in transform_data_values."""
+
+    def test_transform_dataelements_and_options(self, sample_events, sample_dataelement_map, sample_option_map):
+        """Test data element IDs and option codes are replaced."""
+        from core.transformer import transform_data_values
+
+        result = transform_data_values(
+            sample_events,
+            dataelement_map=sample_dataelement_map,
+            option_map=sample_option_map,
+            transform_dataelements=True,
+            transform_options=True
+        )
+
+        assert result["metadata"]["eventsWithDataValues"] == 4
+        assert result["metadata"]["dataelementReplacedCount"] == 8  # 2 per event × 4 events
+        assert result["metadata"]["dataelementMissingCount"] == 0
+        assert result["metadata"]["optionReplacedCount"] == 0  # No option codes match in sample data
+        assert result["metadata"]["optionMissingCount"] == 8  # 2 values per event × 4 events, none match option codes
+
+        # Check data elements were replaced
+        for event in result["events"]:
+            for dv in event["dataValues"]:
+                assert dv["dataElement"].startswith("SIGEC_DE_")
+
+    def test_transform_dataelements_missing(self, sample_events, sample_option_map):
+        """Test data elements without mappings are kept."""
+        from core.transformer import transform_data_values
+
+        # No dataelement_map provided (empty)
+        result = transform_data_values(
+            sample_events,
+            dataelement_map={},
+            option_map=sample_option_map,
+            transform_dataelements=True,
+            transform_options=True
+        )
+
+        assert result["metadata"]["dataelementReplacedCount"] == 0
+        assert result["metadata"]["dataelementMissingCount"] == 8  # 2 per event × 4 events
+
+        # Data elements should be unchanged
+        for event in result["events"]:
+            for dv in event["dataValues"]:
+                assert dv["dataElement"] in ("de1", "de2")
+
+    def test_transform_options_with_matching_values(self, sample_dataelement_map, sample_option_map):
+        """Test option code values are replaced when they match."""
+        from core.transformer import transform_data_values
+
+        events = [
+            {
+                "event": "evt001",
+                "orgUnit": "cfCqpzvsgXZ",
+                "dataValues": [
+                    {"dataElement": "de1", "value": "ANC1"},
+                    {"dataElement": "de2", "value": "DEL1"},
+                ],
+            }
+        ]
+
+        result = transform_data_values(
+            events,
+            dataelement_map=sample_dataelement_map,
+            option_map=sample_option_map,
+            transform_dataelements=True,
+            transform_options=True
+        )
+
+        assert result["metadata"]["optionReplacedCount"] == 2
+        assert result["metadata"]["optionMissingCount"] == 0
+
+        dv_values = [dv["value"] for dv in result["events"][0]["dataValues"]]
+        assert "SIGEC_ANC_1" in dv_values
+        assert "SIGEC_DEL_1" in dv_values
+
+    def test_transform_dataelements_disabled(self, sample_events, sample_dataelement_map, sample_option_map):
+        """Test data element transformation is skipped when disabled."""
+        from core.transformer import transform_data_values
+
+        result = transform_data_values(
+            sample_events,
+            dataelement_map=sample_dataelement_map,
+            option_map=sample_option_map,
+            transform_dataelements=False,
+            transform_options=True
+        )
+
+        assert result["metadata"]["dataelementReplacedCount"] == 0
+        # Data elements should be unchanged
+        for event in result["events"]:
+            for dv in event["dataValues"]:
+                assert dv["dataElement"] in ("de1", "de2")
+
+    def test_transform_options_disabled(self, sample_events, sample_dataelement_map, sample_option_map):
+        """Test option transformation is skipped when disabled."""
+        from core.transformer import transform_data_values
+
+        events = [
+            {
+                "event": "evt001",
+                "orgUnit": "cfCqpzvsgXZ",
+                "dataValues": [
+                    {"dataElement": "de1", "value": "ANC1"},
+                ],
+            }
+        ]
+
+        result = transform_data_values(
+            events,
+            dataelement_map=sample_dataelement_map,
+            option_map=sample_option_map,
+            transform_dataelements=True,
+            transform_options=False
+        )
+
+        assert result["metadata"]["optionReplacedCount"] == 0
+        assert result["events"][0]["dataValues"][0]["value"] == "ANC1"
+
+    def test_transform_data_values_empty_events(self, sample_dataelement_map, sample_option_map):
+        """Test transform_data_values with empty events list."""
+        from core.transformer import transform_data_values
+
+        result = transform_data_values(
+            [],
+            dataelement_map=sample_dataelement_map,
+            option_map=sample_option_map,
+        )
+
+        assert result["metadata"]["eventsWithDataValues"] == 0
+        assert result["metadata"]["dataelementReplacedCount"] == 0
+        assert result["metadata"]["optionReplacedCount"] == 0
+        assert result["events"] == []
+
+    def test_transform_data_values_none_maps(self, sample_events):
+        """Test transform_data_values with None maps."""
+        from core.transformer import transform_data_values
+
+        result = transform_data_values(
+            sample_events,
+            dataelement_map=None,
+            option_map=None,
+        )
+
+        assert result["metadata"]["dataelementReplacedCount"] == 0
+        assert result["metadata"]["optionReplacedCount"] == 0
+        # All data should be unchanged
+        for event in result["events"]:
+            for dv in event["dataValues"]:
+                assert dv["dataElement"] in ("de1", "de2")

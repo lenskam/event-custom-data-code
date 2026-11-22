@@ -18,7 +18,7 @@ class TestReadConfig:
         with patch.dict(os.environ, {}, clear=True):
             config = read_config()
 
-        assert config["dhis2_base_url"] == "https://165.211.23.6:5000/dhis2-api"
+        assert config["dhis2_base_url"] == "https://165.211.23.6:5000"
         assert config["attribute_code"] == "code_bunec"
         assert config["events_query_params"] == ""
         assert config["dhis2_user"] == ""
@@ -47,7 +47,7 @@ class TestReadConfig:
         with patch.dict(os.environ, env_vars, clear=True):
             config = read_config()
 
-        assert config["dhis2_base_url"] == "https://custom.dhis2.org/api"
+        assert config["dhis2_base_url"] == "https://custom.dhis2.org/api"  # no channel configured
         assert config["attribute_code"] == "custom_attr"
         assert config["events_query_params"] == "program=test&orgUnit=test"
         assert config["dhis2_user"] == "customuser"
@@ -83,6 +83,68 @@ class TestReadConfig:
 
         assert config["dhis2_base_url"] == "https://override.dhis2.org/api"
         assert config["attribute_code"] == "override_attr"
+
+
+class TestLoadDotEnv:
+    """Tests for the dependency-free .env loader."""
+
+    def test_strips_inline_comment(self, tmp_path):
+        """Unquoted values have a trailing ' # comment' removed."""
+        from core.config import load_dotenv
+
+        env_file = tmp_path / ".env"
+        env_file.write_text("MAPPING_CSV_PATH=mapping.csv  # or leave empty for DHIS2\n")
+
+        with patch.dict(os.environ, {}, clear=True):
+            loaded = load_dotenv(str(env_file))
+
+            assert loaded["MAPPING_CSV_PATH"] == "mapping.csv"
+            assert os.environ["MAPPING_CSV_PATH"] == "mapping.csv"
+
+    def test_preserves_hash_inside_quoted_value(self, tmp_path):
+        """Quoted values keep '#' characters verbatim."""
+        from core.config import load_dotenv
+
+        env_file = tmp_path / ".env"
+        env_file.write_text('DHIS2_PASS="pa#ss word"\n')
+
+        with patch.dict(os.environ, {}, clear=True):
+            loaded = load_dotenv(str(env_file))
+
+        assert loaded["DHIS2_PASS"] == "pa#ss word"
+
+    def test_preserves_hash_without_preceding_space(self, tmp_path):
+        """A '#' not preceded by whitespace is part of the value."""
+        from core.config import load_dotenv
+
+        env_file = tmp_path / ".env"
+        env_file.write_text("DHIS2_PASS=pa#ss\n")
+
+        with patch.dict(os.environ, {}, clear=True):
+            loaded = load_dotenv(str(env_file))
+
+        assert loaded["DHIS2_PASS"] == "pa#ss"
+
+    def test_ignores_blank_and_comment_lines(self, tmp_path):
+        """Blank lines and full-line comments are skipped."""
+        from core.config import load_dotenv
+
+        env_file = tmp_path / ".env"
+        env_file.write_text("\n# a comment\n\nKEY=value\n")
+
+        with patch.dict(os.environ, {}, clear=True):
+            loaded = load_dotenv(str(env_file))
+
+        assert loaded == {"KEY": "value"}
+
+    def test_missing_file_returns_empty(self, tmp_path):
+        """A missing .env file is not an error."""
+        from core.config import load_dotenv
+
+        with patch.dict(os.environ, {}, clear=True):
+            loaded = load_dotenv(str(tmp_path / "nope.env"))
+
+        assert loaded == {}
 
 
 class TestValidateConfig:

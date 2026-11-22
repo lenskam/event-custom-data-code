@@ -1,0 +1,5 @@
+dhis2_id,sigec_id,dhis2_name,sigec_name
+# Example rows (replace with actual mappings):
+# DE123456789,SIGEC_DE_001,Antenatal Care First Visit,PRENATAL_VISIT_1
+# DE987654321,SIGEC_DE_002,Delivery,DELIVERY
+# DE555666777,SIGEC_DE_003,Postnatal Care,POSTNATAL_VISIT
