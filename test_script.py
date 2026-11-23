@@ -10,6 +10,7 @@ Can run in mock mode (default, no DHIS2 required) or real mode (requires DHIS2 c
 """
 
 import argparse
+import copy
 import json
 import logging
 import sys
@@ -18,9 +19,9 @@ from typing import Dict, Any, List, Optional
 # Add parent directory to path for imports
 sys.path.insert(0, '/home/kamdemlens/projects/intero-DHIS2-SIGEC/IT Special Consultant - Interopérabilité DHIS2-SIGEC 2026/src/openhim-mediators/event-orgunit-custom-code')
 
-from core.config import read_config, validate_config
+from core.config import read_config, validate_config, load_dotenv
 from core.dhis2_client import DHIS2Client
-from core.mapping import load_csv_mapping, fetch_orgunit_attribute_map
+from core.mapping import resolve_attribute_map, MappingConfigurationError
 from core.transformer import transform_events
 
 # Configure logging
@@ -35,17 +36,21 @@ logger = logging.getLogger(__name__)
 DEFAULT_EVENT_QUERY = (
     "orgUnit=cfCqpzvsgXZ&orgUnitMode=DESCENDENTS"
     "&programStage=k0wtavEb314"
-    "&fields=event,orgUnit,orgUnitName,occurredAt,updateAt,dataValues[dataElement,value]"
+    "&fields=event,orgUnit,orgUnitName,occurredAt,updatedAt,dataValues[dataElement,value]"
     "&updatedAfter=20251008&updatedBefore=20261023"
 )
 
-# Mock DHIS2 responses for testing
+# Mock DHIS2 responses for testing.
+# The mock events use orgUnit UIDs that exist in the shipped mapping.csv
+# (TXOrkshA5jJ, hzc0KeiErBl) plus one deliberately unknown UID, so mock mode
+# exercises a real transformation whether the mapping comes from the CSV or
+# from the mocked DHIS2 attribute lookup.
 MOCK_ORG_UNITS = {
     "organisationUnits": [
-        {"id": "cfCqpzvsgXZ", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC001"}]},
-        {"id": "O6uvpzGd5pu", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC002"}]},
-        {"id": "fdc6uOvgoji", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC003"}]},
-        {"id": "lc3eMKPLqoK", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC004"}]},
+        {"id": "TXOrkshA5jJ", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC001"}]},
+        {"id": "hzc0KeiErBl", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC002"}]},
+        {"id": "fcggzuQcG9t", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC003"}]},
+        {"id": "HEajp2nwJsO", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC004"}]},
     ]
 }
 
@@ -53,7 +58,7 @@ MOCK_EVENTS = {
     "events": [
         {
             "event": "evt001",
-            "orgUnit": "cfCqpzvsgXZ",
+            "orgUnit": "TXOrkshA5jJ",
             "orgUnitName": "Health Facility A",
             "occurredAt": "2025-11-01T10:00:00.000",
             "lastUpdated": "2025-11-01T10:00:00.000",
@@ -65,7 +70,7 @@ MOCK_EVENTS = {
         },
         {
             "event": "evt002",
-            "orgUnit": "O6uvpzGd5pu",
+            "orgUnit": "hzc0KeiErBl",
             "orgUnitName": "Health Facility B",
             "occurredAt": "2025-11-02T14:30:00.000",
             "lastUpdated": "2025-11-02T14:30:00.000",
@@ -77,7 +82,7 @@ MOCK_EVENTS = {
         },
         {
             "event": "evt003",
-            "orgUnit": "fdc6uOvgoji",
+            "orgUnit": "fcggzuQcG9t",
             "orgUnitName": "Health Facility C",
             "occurredAt": "2025-11-03T09:15:00.000",
             "lastUpdated": "2025-11-03T09:15:00.000",
@@ -111,7 +116,7 @@ class MockDHIS2Client:
 
     def get(self, endpoint: str, params: Optional[Dict] = None) -> Dict[str, Any]:
         logger.info(f"MOCK GET {endpoint} params={params}")
-        if 'orgUnits' in endpoint:
+        if 'organisationUnits' in endpoint or 'orgUnits' in endpoint:
             return MOCK_ORG_UNITS
         elif 'events' in endpoint:
             return MOCK_EVENTS
@@ -121,13 +126,15 @@ class MockDHIS2Client:
 def fetch_events_mock(client: Any, query_params: str) -> List[Dict[str, Any]]:
     """Fetch events using mock client."""
     logger.info(f"Fetching events with params: {query_params}")
-    result = client.get('api/events', params={})
+    result = client.get('tracker/events', params={})
     events = result.get('events', [])
+    # transform_events mutates the event dicts in place, so hand out copies
+    events = copy.deepcopy(events)
     logger.info(f"Fetched {len(events)} events (mock)")
     return events
 
 
-def fetch_events_real(client: DHIS2Client, query_params: str) -> List[Dict[str, Any]]:
+def fetch_events_real(client: DHIS2Client, query_params: str, page_size: str = '1000') -> List[Dict[str, Any]]:
     """Fetch events from real DHIS2."""
     logger.info(f"Fetching events with params: {query_params}")
 
@@ -145,11 +152,15 @@ def fetch_events_real(client: DHIS2Client, query_params: str) -> List[Dict[str, 
     elif 'orgUnit' not in params['fields']:
         params['fields'] += ',orgUnit'
 
+    # DHIS2 ignores paging=false - pageSize controls the number of results
     params['paging'] = 'false'
+    if 'pageSize' not in params:
+        params['pageSize'] = page_size
 
     try:
-        result = client.get('api/events', params=params)
-        events = result.get('events', [])
+        result = client.get('tracker/events', params=params)
+        # The tracker API returns "instances"; the classic API returns "events"
+        events = result.get('instances') or result.get('events') or []
     except Exception as e:
         logger.error(f"Failed to fetch events: {e}")
         raise
@@ -173,24 +184,24 @@ def run_test(mock_mode: bool = True, csv_path: Optional[str] = None,
     """
     query = query_params or DEFAULT_EVENT_QUERY
 
-    print("=" * 60)
-    print("event-orgunit-custom-code Test Script")
-    print("=" * 60)
-    print(f"Mode: {'MOCK' if mock_mode else 'REAL (DHIS2)'}")
-    print(f"Query: {query}")
-    print(f"CSV Mapping: {csv_path or 'None (using DHIS2 attributes)'}")
-    print("=" * 60)
-
     # Prepare config
+    load_dotenv()
     config = read_config()
     config['events_query_params'] = query
     if csv_path:
         config['mapping_csv_path'] = csv_path
 
-    # Load CSV mapping if provided
-    attr_map = load_csv_mapping(config)
-    use_csv_mapping = bool(attr_map)
+    effective_csv = (config.get('mapping_csv_path') or '').strip()
 
+    print("=" * 60)
+    print("event-orgunit-custom-code Test Script")
+    print("=" * 60)
+    print(f"Mode: {'MOCK' if mock_mode else 'REAL (DHIS2)'}")
+    print(f"Query: {query}")
+    print(f"CSV Mapping: {effective_csv or 'None (using DHIS2 attributes)'}")
+    print("=" * 60)
+
+    # Load CSV mapping if provided
     if mock_mode:
         # Use mock client
         client = MockDHIS2Client()
@@ -203,39 +214,32 @@ def run_test(mock_mode: bool = True, csv_path: Optional[str] = None,
             return 1
 
         # Use real DHIS2 client
-        client = DHIS2Client(
-            base_url=config['dhis2_base_url'],
-            username=config['dhis2_user'],
-            password=config['dhis2_pass']
-        )
+        client = DHIS2Client.from_config(config)
         fetch_events_fn = fetch_events_real
 
-    # Fetch org unit attribute map from DHIS2 if not using CSV mapping
-    if not use_csv_mapping:
-        print("\n📡 Fetching org unit attributes from DHIS2...")
-        if mock_mode:
-            # For mock, we use the same client.get but for orgUnits endpoint
-            result = client.get('api/orgUnits', params={})
-            org_units = result.get('organisationUnits', [])
-            attr_map = {}
-            for ou in org_units:
-                ou_id = ou.get('id')
-                attr_values = ou.get('attributeValues', [])
-                for av in attr_values:
-                    attr = av.get('attribute', {})
-                    if attr.get('code') == config['attribute_code'] or attr.get('id') == config['attribute_code']:
-                        value = av.get('value')
-                        if value:
-                            attr_map[ou_id] = value
-        else:
-            attr_map = fetch_orgunit_attribute_map(client, config['attribute_code'])
-        print(f"   Loaded {len(attr_map)} org unit mappings from DHIS2 attributes")
+    page_size = config.get('page_size', '1000')
+
+    # Resolve the org unit mapping. When a CSV path is configured the CSV is
+    # the only source - DHIS2 organisationUnits is never queried.
+    csv_configured = bool((config.get('mapping_csv_path') or '').strip())
+    try:
+        attr_map, mapping_source = resolve_attribute_map(client, config)
+    except MappingConfigurationError as e:
+        print(f"\n❌ Mapping Configuration Error: {e}")
+        return 1
+
+    if mapping_source == 'csv':
+        print(f"\n📄 Loaded {len(attr_map)} org unit mappings from CSV "
+              f"({config['mapping_csv_path']}) - DHIS2 org unit lookup skipped")
     else:
-        print(f"\n📄 Loaded {len(attr_map)} org unit mappings from CSV")
+        print(f"\n📡 Loaded {len(attr_map)} org unit mappings from DHIS2 attributes")
 
     # Fetch events
     print("\n📡 Fetching events...")
-    events = fetch_events_fn(client, query)
+    if mock_mode:
+        events = fetch_events_fn(client, query)
+    else:
+        events = fetch_events_fn(client, query, page_size)
     print(f"   Fetched {len(events)} events")
 
     # Transform events
@@ -262,23 +266,28 @@ def run_test(mock_mode: bool = True, csv_path: Optional[str] = None,
 
     success = True
 
-    # Check all events have orgUnit transformed (except missing ones)
-    for event in result['events']:
-        ou = event.get('orgUnit')
-        if ou and ou.startswith('BUNEC'):
-            print(f"  ✅ Event {event.get('event')}: orgUnit correctly transformed to {ou}")
-        elif ou and not ou.startswith('BUNEC'):
-            print(f"  ⚠️  Event {event.get('event')}: orgUnit not transformed (kept original: {ou})")
-        else:
-            print(f"  ❌ Event {event.get('event')}: orgUnit missing")
-            success = False
-
-    # Check metadata counts
-    if result['metadata']['replacedCount'] > 0:
-        print(f"  ✅ Replaced count: {result['metadata']['replacedCount']}")
+    if result['metadata']['totalEvents'] == 0:
+        # The query itself matched no events - the mediator worked correctly,
+        # there was simply nothing to transform.
+        print("  ⚠️  No events matched the query (the request succeeded)")
     else:
-        print(f"  ❌ No events were transformed")
-        success = False
+        # Check all events have orgUnit transformed (except missing ones)
+        for event in result['events']:
+            ou = event.get('orgUnit')
+            if not ou:
+                print(f"  ❌ Event {event.get('event')}: orgUnit missing")
+                success = False
+            elif ou in attr_map.values():
+                print(f"  ✅ Event {event.get('event')}: orgUnit correctly transformed to {ou}")
+            else:
+                print(f"  ⚠️  Event {event.get('event')}: orgUnit not transformed (kept original: {ou})")
+
+        # Check metadata counts
+        if result['metadata']['replacedCount'] > 0:
+            print(f"  ✅ Replaced count: {result['metadata']['replacedCount']}")
+        else:
+            print(f"  ❌ No events were transformed")
+            success = False
 
     print("\n" + "=" * 60)
     if success:

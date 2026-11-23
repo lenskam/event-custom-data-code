@@ -494,5 +494,81 @@ For issues or questions:
 
 ---
 
+## Scheduling with systemd Timers (Recommended)
+
+The project includes systemd service and timer units for scheduled event exports. These are installed automatically via the `deploy.sh --register` command.
+
+### systemd Service Unit
+
+The service runs the mediator with `run_daily.sh` using yesterday's dates (default) or custom options:
+
+```ini
+[Unit]
+Description=Event OrgUnit Custom Code Mediator - Daily Export
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/openhim-mediators/event-orgunit-custom-code
+ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code
+# Run with specific days back (e.g., last 7 days)
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --days-back 7
+# Run for specific date (YYYYMMDD format)
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --date 20261114
+# Run with multiple program stages
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --program-stage k0wtavEb314 --program-stage abc123
+Restart=no
+```
+
+### systemd Timer Unit
+
+Runs the service daily at 2:00 AM, with persistent history:
+
+```ini
+[Unit]
+Description=Daily event export timer for event-orgunit-custom-code mediator
+
+[Timer]
+OnCalendar=daily at 02:00:00
+Persistent=true
+
+# Alternative: Run every 6 hours
+# OnCalendar=*:00/6
+
+# Randomized delay to avoid stampede (0-30 min after 2 AM)
+# RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
+```
+
+### Enable the Timer (on VPS)
+
+After deployment, enable the timer:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now event-orgunit-custom-code.timer
+
+# Check status
+systemctl status event-orgunit-custom-code.timer
+systemctl list-timers --all
+
+# View logs
+journalctl -u event-orgunit-custom-code.timer -f
+```
+
+### Alternative: Cron (Still Supported)
+
+If you prefer cron over systemd, you can still use the classic cron approach:
+
+```bash
+# Edit crontab
+crontab -e
+
+# Add this line (runs daily at 2:00 AM):
+0 2 * * * /opt/openhim-mediators/event-orgunit-custom-code/run_daily.sh --cron >> /var/log/event-orgunit-custom-code.log 2>&1
+```
 *Last updated: 2026-11-14*
-*Version: 1.0.0*
+*Version: 1.0.3*
