@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# deploy.sh - Deploy event-orgunit-custom-code mediator to production server
+# deploy.sh - Deploy event-custom-data-code mediator to production server
 # Usage: ./deploy.sh [--register] [--server user@host] [--path /remote/path] [--ssh-key /path/to/key] [--env-file /path/to/.env]
 #
 # Options:
 #   --register          Register mediator with OpenHIM after deployment
 #   --server            Remote server (user@host) for SSH deployment
-#   --path              Remote deployment path (default: /opt/openhim-mediators/event-orgunit-custom-code)
+#   --path              Remote deployment path (default: /opt/openhim-mediators/event-custom-data-code)
 #   --ssh-key           SSH private key for authentication
 #   --env-file          Local .env file to copy to remote (default: .env in current dir)
 #   --openfn            Also deploy openfn mediator configuration
@@ -32,7 +32,7 @@ MEDIATOR_DIR="$SCRIPT_DIR"
 # Default values
 REGISTER_MEDIATOR=false
 REMOTE_SERVER=""
-REMOTE_PATH="/opt/openhim-mediators/event-orgunit-custom-code"
+REMOTE_PATH="/opt/openhim-mediators/event-custom-data-code"
 SSH_KEY=""
 ENV_FILE="$MEDIATOR_DIR/.env"
 DEPLOY_OPENFN=false
@@ -93,7 +93,7 @@ while [[ $# -gt 0 ]]; do
             echo "Options:"
             echo "  --register          Register mediator with OpenHIM after deployment"
             echo "  --server USER@HOST  Remote server for SSH deployment"
-            echo "  --path PATH         Remote deployment path (default: /opt/openhim-mediators/event-orgunit-custom-code)"
+            echo "  --path PATH         Remote deployment path (default: /opt/openhim-mediators/event-custom-data-code)"
             echo "  --ssh-key PATH      SSH private key for authentication"
             echo "  --env-file PATH     Local .env file to copy (default: .env)"
             echo "  --openfn            Also deploy openfn mediator configuration"
@@ -108,7 +108,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-echo "=== event-orgunit-custom-code Mediator Deployment ==="
+echo "=== event-custom-data-code Mediator Deployment ==="
 echo "Source directory: $MEDIATOR_DIR"
 
 # Check for .env file
@@ -128,7 +128,7 @@ fi
 echo ""
 log_info "=== Building Docker image locally ==="
 cd "$MEDIATOR_DIR"
-docker build -t event-orgunit-custom-code:latest .
+docker build -t event-custom-data-code:latest .
 
 if [[ $? -ne 0 ]]; then
     log_error "Docker build failed"
@@ -139,7 +139,7 @@ log_success "Docker image built successfully"
 # Test the image with mock mode
 log_info "=== Running local test (mock mode) ==="
 docker run --rm --entrypoint python3 -v "$MEDIATOR_DIR/mapping.csv.example:/app/mapping.csv:ro" \
-    event-orgunit-custom-code:latest test_script.py --csv /app/mapping.csv > /dev/null 2>&1
+    event-custom-data-code:latest test_script.py --csv /app/mapping.csv > /dev/null 2>&1
 
 if [[ $? -eq 0 ]]; then
     log_success "Local mock test passed"
@@ -169,14 +169,14 @@ if [[ -n "$REMOTE_SERVER" ]]; then
     FILES_TO_COPY=(
         "core/"
         "adapters/"
-        "event-orgunit-custom-code.py"
-        "openfn-event-orgunit-custom-code.py"
+        "event-custom-data-code.py"
+        "openfn-event-custom-data-code.py"
         "test_script.py"
         "run_daily.sh"
         "requirements.txt"
         "Dockerfile"
         "docker-compose.yml"
-        "event-orgunit-custom-code-mediator.json"
+        "event-custom-data-code-mediator.json"
         "mapping.csv.example"
     )
 
@@ -203,8 +203,8 @@ if [[ -n "$REMOTE_SERVER" ]]; then
     # Copy systemd units for timer-based scheduling (to system directory)
     log_info "Installing systemd units for scheduled exports..."
     rsync -avz -e "ssh ${SSH_OPTS[*]}" \
-        systemd/event-orgunit-custom-code.service \
-        systemd/event-orgunit-custom-code.timer \
+        systemd/event-custom-data-code.service \
+        systemd/event-custom-data-code.timer \
         "$REMOTE_SERVER:/etc/systemd/system/"
 
     # Build and start on remote
@@ -216,14 +216,14 @@ if [[ -n "$REMOTE_SERVER" ]]; then
 
         # Enable and start the systemd timer
         log_info "Enabling systemd timer..."
-        ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "systemctl daemon-reload && systemctl enable --now event-orgunit-custom-code.timer"
+        ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "systemctl daemon-reload && systemctl enable --now event-custom-data-code.timer"
 
         # Verify container is running and timer is active
         log_info "Verifying container status..."
         ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose ps"
 
         log_info "Verifying timer status..."
-        ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "systemctl status event-orgunit-custom-code.timer"
+        ssh "${SSH_OPTS[@]}" "$REMOTE_SERVER" "systemctl status event-custom-data-code.timer"
     else
         log_error "Remote deployment failed"
         exit 1
@@ -260,7 +260,7 @@ if [[ "$REGISTER_MEDIATOR" == true ]]; then
     curl -k -s -X POST \
         -u "$ADMIN_USER:$ADMIN_PASS" \
         -H "Content-Type: application/json" \
-        -d @"$MEDIATOR_DIR/event-orgunit-custom-code-mediator.json" \
+        -d @"$MEDIATOR_DIR/event-custom-data-code-mediator.json" \
         "$OPENHIM_URL/api/mediators" | $JQ_CMD
 
     echo ""
@@ -282,7 +282,7 @@ echo ""
 echo "Next steps:"
 echo "  1. Verify container is running: docker compose ps"
 echo "  2. Check logs: docker compose logs -f"
-echo "  3. Test mediator endpoint: curl -X POST \$OPENHIM_URL/event-orgunit-custom-code -H 'Content-Type: application/json' -d '{\"config\": {\"EVENTS_QUERY_PARAMS\": \"...\"}}'"
+echo "  3. Test mediator endpoint: curl -X POST \$OPENHIM_URL/event-custom-data-code -H 'Content-Type: application/json' -d '{\"config\": {\"EVENTS_QUERY_PARAMS\": \"...\"}}'"
 if [[ "$DEPLOY_OPENFN" == true ]]; then
     echo "  4. For openfn: Import openfn-job.example.yml via openfn UI/CLI"
 fi

@@ -1,5 +1,5 @@
 """
-openfn adapter for event-orgunit-custom-code mediator.
+openfn adapter for event-custom-data-code mediator.
 
 Provides an openfn-compatible job interface that can be used with:
 - @openfn/language-python (openfn's Python language package)
@@ -107,7 +107,7 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
     Returns:
         Updated state with transformed events
     """
-    logger.info("Starting openfn job: event-orgunit-custom-code")
+    logger.info("Starting openfn job: event-custom-data-code")
 
     # Load .env file if present (existing env vars and job configuration win)
     load_dotenv()

@@ -1,3 +1,3 @@
 """
-Test package for event-orgunit-custom-code mediator.
+Test package for event-custom-data-code mediator.
 """

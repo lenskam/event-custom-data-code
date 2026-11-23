@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test script for event-orgunit-custom-code mediator.
+Test script for event-custom-data-code mediator.
 
 Uses the specific event query:
 /api/tracker/events?orgUnit=cfCqpzvsgXZ&orgUnitMode=DESCENDENTS
@@ -17,7 +17,7 @@ import sys
 from typing import Dict, Any, List, Optional
 
 # Add parent directory to path for imports
-sys.path.insert(0, '/home/kamdemlens/projects/intero-DHIS2-SIGEC/IT Special Consultant - Interopérabilité DHIS2-SIGEC 2026/src/openhim-mediators/event-orgunit-custom-code')
+sys.path.insert(0, '/home/kamdemlens/projects/intero-DHIS2-SIGEC/IT Special Consultant - Interopérabilité DHIS2-SIGEC 2026/src/openhim-mediators/event-custom-data-code')
 
 from core.config import read_config, validate_config, load_dotenv
 from core.dhis2_client import DHIS2Client
@@ -194,7 +194,7 @@ def run_test(mock_mode: bool = True, csv_path: Optional[str] = None,
     effective_csv = (config.get('mapping_csv_path') or '').strip()
 
     print("=" * 60)
-    print("event-orgunit-custom-code Test Script")
+    print("event-custom-data-code Test Script")
     print("=" * 60)
     print(f"Mode: {'MOCK' if mock_mode else 'REAL (DHIS2)'}")
     print(f"Query: {query}")
@@ -305,7 +305,7 @@ def run_test(mock_mode: bool = True, csv_path: Optional[str] = None,
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Test script for event-orgunit-custom-code mediator',
+        description='Test script for event-custom-data-code mediator',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""
 Examples:

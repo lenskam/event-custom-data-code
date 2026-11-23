@@ -5,17 +5,17 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/openhim-mediators/event-orgunit-custom-code
+WorkingDirectory=/opt/openhim-mediators/event-custom-data-code
 # Run with yesterday's dates (default --days-back 1)
-ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code
+ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code
 # Run with specific days back (e.g., last 7 days)
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --days-back 7
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --days-back 7
 # Run for specific date (YYYYMMDD format)
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --date 20261114
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --date 20261114
 # Run with multiple program stages
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --program-stage k0wtavEb314 --program-stage abc123
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --program-stage k0wtavEb314 --program-stage abc123
 
 # Run in cron mode (silent, for timer usage)
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-orgunit-custom-code --cron
+# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --cron
 
 Restart=no

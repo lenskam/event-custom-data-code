@@ -63,7 +63,7 @@ Events  Events      Events
 ```bash
 # Clone the repository
 git clone <repository-url>
-cd event-orgunit-custom-code
+cd event-custom-data-code
 
 # Copy environment template
 cp .env.example .env
@@ -184,11 +184,11 @@ echo '{"config": {"mapping_csv_path": "mapping.csv"}}' | python adapters/openhim
 
 ```bash
 # Install service and timer
-sudo cp systemd/event-orgunit-custom-code.service /etc/systemd/system/
-sudo cp systemd/event-orgunit-custom-code.timer /etc/systemd/system/
+sudo cp systemd/event-custom-data-code.service /etc/systemd/system/
+sudo cp systemd/event-custom-data-code.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable event-orgunit-custom-code.timer
-sudo systemctl start event-orgunit-custom-code.timer
+sudo systemctl enable event-custom-data-code.timer
+sudo systemctl start event-custom-data-code.timer
 ```
 
 ## Testing
@@ -221,7 +221,7 @@ Required secrets:
 ## File Structure
 
 ```
-event-orgunit-custom-code/
+event-custom-data-code/
 ├── core/
 │   ├── config.py          # Configuration
 │   ├── dhis2_client.py    # DHIS2 API client
@@ -243,8 +243,8 @@ event-orgunit-custom-code/
 ├── scripts/
 │   └── verify_cec_attribute.py
 ├── systemd/
-│   ├── event-orgunit-custom-code.service
-│   └── event-orgunit-custom-code.timer
+│   ├── event-custom-data-code.service
+│   └── event-custom-data-code.timer
 ├── tests/
 │   ├── conftest.py
 │   ├── test_config.py

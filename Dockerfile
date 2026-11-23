@@ -1,6 +1,6 @@
-# Dockerfile for event-orgunit-custom-code OpenHIM mediator
-# Build: docker build -t event-orgunit-custom-code .
-# Run: docker run --env-file .env event-orgunit-custom-code
+# Dockerfile for event-custom-data-code OpenHIM mediator
+# Build: docker build -t event-custom-data-code .
+# Run: docker run --env-file .env event-custom-data-code
 
 FROM python:3.11-slim
 
@@ -22,8 +22,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code
 COPY core/ ./core/
 COPY adapters/ ./adapters/
-COPY event-orgunit-custom-code.py .
-COPY openfn-event-orgunit-custom-code.py .
+COPY event-custom-data-code.py .
+COPY openfn-event-custom-data-code.py .
 COPY test_script.py .
 
 # Change ownership to non-root user
@@ -42,4 +42,4 @@ ENV MAPPING_CSV_UID_COL=orgUnit_uid
 ENV MAPPING_CSV_CODE_COL=custom_code
 
 # Entrypoint
-ENTRYPOINT ["python3", "event-orgunit-custom-code.py"]
+ENTRYPOINT ["python3", "event-custom-data-code.py"]

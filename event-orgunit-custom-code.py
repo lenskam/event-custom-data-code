@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-OpenHIM Mediator: event-orgunit-custom-code
+OpenHIM Mediator: event-custom-data-code
 
 Transforms DHIS2 events by replacing orgUnit UID with a custom code (e.g., code_bunec).
 Runs as an OpenHIM mediator via stdin/stdout JSON protocol.
@@ -20,9 +20,9 @@ Usage as OpenHIM mediator:
     OpenHIM passes incoming message via stdin as JSON, expects JSON on stdout.
 
 Usage as standalone CLI:
-    echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-orgunit-custom-code.py
+    echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-custom-data-code.py
     # Or with CSV mapping:
-    MAPPING_CSV_PATH=/path/to/mapping.csv python3 event-orgunit-custom-code.py < input.json
+    MAPPING_CSV_PATH=/path/to/mapping.csv python3 event-custom-data-code.py < input.json
 """
 
 import logging

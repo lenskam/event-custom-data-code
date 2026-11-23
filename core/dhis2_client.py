@@ -1,5 +1,5 @@
 """
-DHIS2 API client for event-orgunit-custom-code mediator.
+DHIS2 API client for event-custom-data-code mediator.
 
 Provides a simple REST client supporting multiple auth methods:
 - Basic Auth (username/password)

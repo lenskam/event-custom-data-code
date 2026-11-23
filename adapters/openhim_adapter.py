@@ -1,5 +1,5 @@
 """
-OpenHIM adapter for event-orgunit-custom-code mediator.
+OpenHIM adapter for event-custom-data-code mediator.
 
 Handles the OpenHIM mediator protocol: reads JSON from stdin, writes JSON to stdout.
 Supports multiple DHIS2 auth methods:

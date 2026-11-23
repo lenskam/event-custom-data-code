@@ -1,5 +1,5 @@
 """
-Pytest configuration and shared fixtures for event-orgunit-custom-code tests.
+Pytest configuration and shared fixtures for event-custom-data-code tests.
 """
 
 import json

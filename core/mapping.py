@@ -1,5 +1,5 @@
 """
-Mapping module for event-orgunit-custom-code mediator.
+Mapping module for event-custom-data-code mediator.
 
 Provides functions to load orgUnit UID -> custom code mapping from CSV or DHIS2.
 """

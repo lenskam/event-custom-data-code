@@ -1,5 +1,5 @@
 """
-Core module for event-orgunit-custom-code mediator.
+Core module for event-custom-data-code mediator.
 
 Provides reusable components for DHIS2 event transformation.
 """

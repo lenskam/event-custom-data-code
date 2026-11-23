@@ -120,7 +120,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
-            cd /opt/interop-dhis2-sigec/src/openhim-mediators/event-orgunit-custom-code
+            cd /opt/interop-dhis2-sigec/src/openhim-mediators/event-custom-data-code
             docker compose pull
             docker compose up -d
             docker compose ps

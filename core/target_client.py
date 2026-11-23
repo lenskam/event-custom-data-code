@@ -6,7 +6,7 @@ This is a standalone utility that can be used:
 2. For manual POST operations
 3. For testing target system connectivity
 
-The main event-orgunit-custom-code mediator does NOT use this directly.
+The main event-custom-data-code mediator does NOT use this directly.
 Instead, OpenHIM routes transformed events to the target system via TARGET_SYSTEM_CHANNEL.
 
 Authentication methods supported (same as DHIS2Client):

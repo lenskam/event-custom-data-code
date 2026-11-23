@@ -1,4 +1,4 @@
-# event-orgunit-custom-code Mediator - Architecture Specification
+# event-custom-data-code Mediator - Architecture Specification
 
 ## Overview
 
@@ -364,7 +364,7 @@ ENTRYPOINT ["python", "-m", "adapters.openhim_adapter"]
 ### Docker Compose
 ```yaml
 services:
-  event-orgunit-custom-code:
+  event-custom-data-code:
     build: .
     environment:
       - DHIS2_BASE_URL=${DHIS2_BASE_URL}

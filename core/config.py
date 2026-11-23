@@ -1,5 +1,5 @@
 """
-Configuration module for event-orgunit-custom-code mediator.
+Configuration module for event-custom-data-code mediator.
 
 Reads configuration from environment variables with sensible defaults.
 Supports configurable event query parameters including programStage (repeatable),

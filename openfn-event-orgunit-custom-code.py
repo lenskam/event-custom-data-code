@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-openfn Mediator: event-orgunit-custom-code
+openfn Mediator: event-custom-data-code
 
 Transforms DHIS2 events by replacing orgUnit UID with a custom code (e.g., code_bunec).
 Runs as an openfn job via stdin/stdout JSON protocol (state in → state out).
@@ -22,7 +22,7 @@ Config via environment variables (or openfn job configuration):
 - MAPPING_CSV_CODE_COL: Column name for custom code (default: custom_code)
 
 Usage with openfn shell adaptor:
-    echo '{"state": {}, "configuration": {"EVENTS_QUERY_PARAMS": "..."}}' | python3 openfn-event-orgunit-custom-code.py
+    echo '{"state": {}, "configuration": {"EVENTS_QUERY_PARAMS": "..."}}' | python3 openfn-event-custom-data-code.py
 
 Usage with @openfn/language-python:
     from adapters.openfn_adapter import run_openfn_job

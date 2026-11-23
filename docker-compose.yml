@@ -1,4 +1,4 @@
-# docker-compose.yml for event-orgunit-custom-code mediator
+# docker-compose.yml for event-custom-data-code mediator
 # Deploy: docker compose --env-file .env up -d
 # View logs: docker compose logs -f
 #
@@ -7,11 +7,11 @@
 version: '3.8'
 
 services:
-  event-orgunit-custom-code:
+  event-custom-data-code:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: event-orgunit-custom-code
+    container_name: event-custom-data-code
     restart: unless-stopped
     env_file:
       - .env

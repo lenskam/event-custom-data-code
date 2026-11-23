@@ -1,4 +1,4 @@
-# Implementation Plan - event-orgunit-custom-code Mediator
+# Implementation Plan - event-custom-data-code Mediator
 
 ## Current Status
 
@@ -170,7 +170,7 @@ OPENFN_CURSOR_FIELD=updatedAt
 ```yaml
 # docker-compose.yml
 services:
-  event-orgunit-custom-code:
+  event-custom-data-code:
     build: .
     env_file: .env
     networks:
@@ -189,9 +189,9 @@ services:
 
 #### 8.2 Systemd Service + Timer
 ```ini
-# /etc/systemd/system/event-orgunit-custom-code.service
+# /etc/systemd/system/event-custom-data-code.service
 [Unit]
-Description=event-orgunit-custom-code mediator
+Description=event-custom-data-code mediator
 After=docker.service
 Requires=docker.service
 
@@ -201,7 +201,7 @@ WorkingDirectory=/opt/mediator
 ExecStart=/usr/bin/docker compose up --abort-on-container-exit
 User=mediator
 
-# /etc/systemd/system/event-orgunit-custom-code.timer
+# /etc/systemd/system/event-custom-data-code.timer
 [Unit]
 Description=Daily event export at 2 AM
 [Timer]
@@ -239,7 +239,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest tests/ -v --cov=core --cov=adapters
-      - run: docker build -t event-orgunit-custom-code .
+      - run: docker build -t event-custom-data-code .
       
   deploy:
     needs: test

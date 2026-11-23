@@ -1,5 +1,5 @@
 """
-Adapters module for event-orgunit-custom-code mediator.
+Adapters module for event-custom-data-code mediator.
 
 Provides interface adapters for different mediator platforms (OpenHIM, openfn).
 """

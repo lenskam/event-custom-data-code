@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily event export timer for event-orgunit-custom-code mediator
+Description=Daily event export timer for event-custom-data-code mediator
 
 [Timer]
 # Run daily at 2:00 AM

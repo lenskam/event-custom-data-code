@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run_daily.sh - Daily incremental event export with dynamic dates
-# Runs the event-orgunit-custom-code mediator with yesterday's updatedAfter and today's updatedBefore
+# Runs the event-custom-data-code mediator with yesterday's updatedAfter and today's updatedBefore
 #
 # Usage:
 #   ./run_daily.sh                    # Run once with yesterday->today
@@ -9,7 +9,7 @@
 #   ./run_daily.sh --cron             # Silent mode for cron (no verbose output)
 #
 # Cron setup (runs daily at 2:00 AM):
-#   0 2 * * * /opt/openhim-mediators/event-orgunit-custom-code/run_daily.sh --cron >> /var/log/event-orgunit-custom-code.log 2>&1
+#   0 2 * * * /opt/openhim-mediators/event-custom-data-code/run_daily.sh --cron >> /var/log/event-custom-data-code.log 2>&1
 
 set -euo pipefail
 
@@ -183,7 +183,7 @@ log_info "Date range: updatedAfter=${UPDATED_AFTER} updatedBefore=${UPDATED_BEFO
 # Pass the dynamic query via environment variable
 EVENTS_QUERY_PARAMS="$FINAL_QUERY" docker compose --env-file "$ENV_FILE" run --rm \
     -e EVENTS_QUERY_PARAMS="$FINAL_QUERY" \
-    event-orgunit-custom-code
+    event-custom-data-code
 
 EXIT_CODE=$?
 

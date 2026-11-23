@@ -1,5 +1,5 @@
 """
-Transformer module for event-orgunit-custom-code mediator.
+Transformer module for event-custom-data-code mediator.
 
 Provides functions to transform events by replacing orgUnit UID with custom code,
 attaching CEC values, and transforming data element IDs and option codes in
