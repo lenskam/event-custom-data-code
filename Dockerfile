@@ -58,7 +58,7 @@ ENV OPTION_MAPPING_DHIS2_COL=dhis2_option_code
 ENV OPTION_MAPPING_SIGEC_COL=sigec_option_code
 ENV TRANSFORM_OPTIONS=true
 ENV HTTP_HOST=0.0.0.0
-ENV HTTP_PORT=3000
+ENV HTTP_PORT=3005
 ENV HTTP_MAX_BODY_BYTES=1048576
 
 # Entrypoint: default to the CLI/stdin adapter; Compose overrides the command

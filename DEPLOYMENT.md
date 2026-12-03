@@ -4,7 +4,7 @@
 
 This mediator transforms DHIS2 events by replacing `orgUnit` UIDs with custom codes (e.g., `code_bunec`). It supports three run modes:
 
-1. **OpenHIM HTTP Mediator** - The Docker Compose default. Runs `http_mediator.py` on the internal `openhim-network` and exposes `POST /event-custom-data-code` plus `GET /health` on port `3000`.
+1. **OpenHIM HTTP Mediator** - The Docker Compose default. Runs `http_mediator.py` on the internal `openhim-network` and exposes `POST /event-custom-data-code` plus `GET /health` on port `3005`.
 2. **OpenHIM CLI/stdout Mediator** - Runs `event-orgunit-custom-code.py` as a one-shot stdin/stdout process. The daily systemd timer uses this mode via `run_daily.sh`.
 3. **openfn Mediator** - Runs as an openfn job via the state-in/state-out interface.
 
@@ -54,7 +54,7 @@ cp .env.example .env
 | `OPENHIM_ADMIN_PASS` | OpenHIM admin password | (required for registration) |
 | `SYNC_DB_PATH` | SQLite sync log path | `/app/state/sync_log.db` in Compose |
 | `HTTP_HOST` | HTTP adapter bind address | `0.0.0.0` |
-| `HTTP_PORT` | HTTP adapter port | `3000` |
+| `HTTP_PORT` | HTTP adapter port | `3005` |
 | `HTTP_MAX_BODY_BYTES` | Maximum HTTP request body | `1048576` (1 MiB) |
 
 ---
@@ -142,13 +142,13 @@ docker compose logs -f
 ```
 
 #### 4. Verify Deployment
-The container port `3000` is exposed only on `openhim-network`, not published
+The container port `3005` is exposed only on `openhim-network`, not published
 to the host. Check health from inside the container:
 
 ```bash
 docker compose exec event-custom-data-code python3 -c "
 import urllib.request
-print(urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=5).read().decode())
+print(urllib.request.urlopen('http://127.0.0.1:3005/health', timeout=5).read().decode())
 "
 ```
 
@@ -195,7 +195,7 @@ docker run -d \
   --network openhim-network \
   --env-file .env \
   -e HTTP_HOST=0.0.0.0 \
-  -e HTTP_PORT=3000 \
+  -e HTTP_PORT=3005 \
   -e SYNC_DB_PATH=/app/state/sync_log.db \
   -v event-custom-data-code-state:/app/state \
   event-custom-data-code:latest http_mediator.py
@@ -237,7 +237,7 @@ curl -k -X POST \
 ### Verify Registration
 1. Open OpenHIM Console and go to **Mediators** → Verify `Event OrgUnit Custom Code Mediator` is listed
 2. The default channel is stored in the mediator config. Install it from the mediator page when needed.
-3. HTTP routing works when the HTTP service is running on `event-custom-data-code:3000` and the channel URL pattern is `^/event-custom-data-code$`.
+3. HTTP routing works when the HTTP service is running on `event-custom-data-code:3005` and the channel URL pattern is `^/event-custom-data-code$`.
 4. The mediator does not send OpenHIM heartbeats. Registration makes it visible in the console, but the console may show it as offline until a heartbeat sender is added.
 
 ---
@@ -414,7 +414,7 @@ secrets:
 ## Monitoring & Health Checks
 
 ### Health Check Endpoint
-The Compose healthcheck calls `http://127.0.0.1:3000/health` from inside the
+The Compose healthcheck calls `http://127.0.0.1:3005/health` from inside the
 container. The endpoint returns:
 
 ```json
@@ -427,7 +427,7 @@ docker compose ps
 
 docker compose exec event-custom-data-code python3 -c "
 import urllib.request
-print(urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=5).read().decode())
+print(urllib.request.urlopen('http://127.0.0.1:3005/health', timeout=5).read().decode())
 "
 ```
 
@@ -465,7 +465,7 @@ docker compose logs -f -t
 | `OpenHIM registration fails` | Verify `OPENHIM_ADMIN_*` credentials; use `$OPENHIM_ADMIN_URL/mediators` and do not append `/api` |
 | `curl: (52) Empty reply from server` | Change `OPENHIM_ADMIN_URL` from `http://` to `https://`; OpenHIM's API is normally HTTPS |
 | `401` from `/mediators` or `/authenticate/local` | Use the OpenHIM admin email, not a client ID; verify the password. If Basic auth is disabled, `deploy.sh` falls back to local auth |
-| `connection refused` on `event-custom-data-code:3000` | Confirm `docker compose ps` is healthy and the OpenHIM core is attached to `openhim-network` |
+| `connection refused` on `event-custom-data-code:3005` | Confirm `docker compose ps` is healthy and the OpenHIM core is attached to `openhim-network` |
 | `405 Method not allowed` from the mediator | Send `POST`, not `GET`, to `/event-custom-data-code`; `GET /health` is only for health |
 | `422 Mapping configuration error` in an HTTP response | Fix the CSV/DHIS2 mapping configuration; this is not a transport error |
 
@@ -488,7 +488,7 @@ echo '{"config": {"EVENTS_QUERY_PARAMS": "..."}}' | docker compose exec -T event
 docker compose exec event-custom-data-code python3 -c "
 import json, urllib.request
 req = urllib.request.Request(
-    'http://127.0.0.1:3000/event-custom-data-code',
+    'http://127.0.0.1:3005/event-custom-data-code',
     data=json.dumps({'config': {'EVENTS_QUERY_PARAMS': 'program=xxx&orgUnit=yyy'}}).encode(),
     headers={'Content-Type': 'application/json'},
     method='POST',

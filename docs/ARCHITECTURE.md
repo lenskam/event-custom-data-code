@@ -90,7 +90,7 @@ This OpenHIM mediator exports events from DHIS2, transforms them by replacing or
 ### 3. HTTP Adapter Contract
 
 OpenHIM channels can route to the HTTP service at
-`http://event-custom-data-code:3000/`. The server accepts:
+`http://event-custom-data-code:3005/`. The server accepts:
 
 | Method | Path | Purpose |
 |--------|------|---------|

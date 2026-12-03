@@ -7,7 +7,7 @@
     {
       "name": "event-custom-data-code endpoint",
       "host": "event-custom-data-code",
-      "port": "3000",
+      "port": "3005",
       "path": "/",
       "type": "http",
       "primary": true
@@ -25,7 +25,7 @@
         {
           "name": "event-custom-data-code route",
           "host": "event-custom-data-code",
-          "port": "3000",
+          "port": "3005",
           "path": "/",
           "type": "http",
           "primary": true

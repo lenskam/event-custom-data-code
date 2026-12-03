@@ -79,7 +79,7 @@ docker compose up -d
 ```
 
 The Compose service runs `http_mediator.py` on the internal Docker network at
-`event-custom-data-code:3000`. It is not published to the host. The daily
+`event-custom-data-code:3005`. It is not published to the host. The daily
 systemd timer calls `run_daily.sh`, which overrides the Compose command with
 `event-orgunit-custom-code.py` for the one-shot export.
 
@@ -97,7 +97,7 @@ cp .env.example .env
 echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-orgunit-custom-code.py
 
 # Run the long-running HTTP service
-HTTP_HOST=0.0.0.0 HTTP_PORT=3000 python3 http_mediator.py
+HTTP_HOST=0.0.0.0 HTTP_PORT=3005 python3 http_mediator.py
 ```
 
 ## Configuration
@@ -137,7 +137,7 @@ HTTP_HOST=0.0.0.0 HTTP_PORT=3000 python3 http_mediator.py
 | `SYNC_LOG_RETENTION_DAYS` | `30` | Log retention in days |
 | `SYNC_DUPLICATE_MODE` | `prompt` | Duplicate mode: prompt/skip/update/force |
 | `HTTP_HOST` | `0.0.0.0` | HTTP adapter bind address |
-| `HTTP_PORT` | `3000` | HTTP adapter port |
+| `HTTP_PORT` | `3005` | HTTP adapter port |
 | `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size (1 MiB) |
 | `TARGET_SYSTEM_NAME` | `SIGEC-BUNEC` | Target system name |
 | `TARGET_SYSTEM_CHANNEL` | (empty) | OpenHIM channel for target routing |
@@ -199,13 +199,13 @@ Start the HTTP service:
 docker compose --env-file .env up -d
 ```
 
-The service listens on `event-custom-data-code:3000` inside `openhim-network`.
+The service listens on `event-custom-data-code:3005` inside `openhim-network`.
 OpenHIM's channel URL pattern is `^/event-custom-data-code$`, and the mediator
 route path is `/`. Direct calls to the container use `POST /` or
 `POST /event-custom-data-code`.
 
 ```bash
-curl -sS -X POST http://event-custom-data-code:3000/event-custom-data-code \
+curl -sS -X POST http://event-custom-data-code:3005/event-custom-data-code \
   -H 'Content-Type: application/json' \
   -d '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}'
 ```
@@ -228,7 +228,7 @@ defaults to `sync_duplicate_mode=skip` because prompt mode would block a request
 Health checks:
 
 ```bash
-curl -sS http://event-custom-data-code:3000/health
+curl -sS http://event-custom-data-code:3005/health
 # {"status": "ok", "service": "event-custom-data-code"}
 ```
 

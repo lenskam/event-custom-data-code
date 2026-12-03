@@ -24,7 +24,7 @@ from core.config import load_dotenv
 logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = '0.0.0.0'
-DEFAULT_PORT = 3000
+DEFAULT_PORT = 3005
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 MAX_QUERY_LENGTH = 8192
 MAX_PAGE_SIZE = 5000

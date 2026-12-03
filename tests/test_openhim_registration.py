@@ -22,7 +22,7 @@ class TestOpenHIMRegistration:
         route = payload["defaultChannelConfig"][0]["routes"][0]
 
         assert endpoint["host"] == "event-custom-data-code"
-        assert endpoint["port"] == "3000"
+        assert endpoint["port"] == "3005"
         assert endpoint["host"] == route["host"]
         assert endpoint["port"] == route["port"]
 
