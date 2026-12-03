@@ -102,8 +102,9 @@ class TestLoadCsvMapping:
     def test_load_csv_mapping_case_insensitive_column_names(self):
         """Header column names match case-insensitively.
 
-        The shipped mapping.csv uses 'orgunit_uid' (lowercase) while the
-        default config expects 'orgUnit_uid' - the columns must still match.
+        The shipped mappings/orgunit_mapping.csv uses 'orgunit_uid' (lowercase)
+        while the default config expects 'orgUnit_uid' - the columns must still
+        match.
         """
         from core.mapping import load_csv_mapping
 
@@ -156,14 +157,14 @@ class TestLoadCsvMapping:
     def test_load_csv_mapping_resolves_relative_path_against_package_dir(self):
         """A relative CSV path also resolves against the mediator package dir.
 
-        'MAPPING_CSV_PATH=mapping.csv' must keep working no matter which
-        directory the mediator is invoked from.
+        'MAPPING_CSV_PATH=mappings/orgunit_mapping.csv' must keep working no
+        matter which directory the mediator is invoked from.
         """
         from core.mapping import load_csv_mapping
 
         package_dir = Path(__file__).resolve().parent.parent
-        csv_name = "mapping.csv"
-        assert (package_dir / csv_name).exists(), "expected the shipped mapping.csv"
+        csv_name = "mappings/orgunit_mapping.csv"
+        assert (package_dir / csv_name).exists(), "expected the shipped orgunit mapping"
 
         # Simulate being invoked from an unrelated working directory
         with tempfile.TemporaryDirectory() as tmp:

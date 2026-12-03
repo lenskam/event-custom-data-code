@@ -4,7 +4,7 @@
 
 This mediator transforms DHIS2 events by replacing `orgUnit` UIDs with custom codes (e.g., `code_bunec`). It supports two deployment modes:
 
-1. **OpenHIM Mediator** - Runs as an OpenHIM script mediator via stdin/stdout
+1. **OpenHIM Mediator** - Registered as an OpenHIM mediator via stdin/stdout. Registration makes the mediator visible in the OpenHIM console; HTTP routing requires an HTTP wrapper exposing the declared endpoint.
 2. **openfn Mediator** - Runs as an openfn job via state-in/state-out interface
 
 Both share the same core transformation logic.
@@ -39,12 +39,17 @@ cp .env.example .env
 **Optional variables:**
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MAPPING_CSV_PATH` | CSV mapping file path | (empty - uses DHIS2) |
+| `MAPPING_CSV_PATH` | OrgUnit CSV path | `mappings/orgunit_mapping.csv` |
 | `MAPPING_CSV_DELIMITER` | CSV delimiter | `,` |
 | `MAPPING_CSV_UID_COL` | UID column name | `orgUnit_uid` |
 | `MAPPING_CSV_CODE_COL` | Code column name | `custom_code` |
-| `OPENHIM_ADMIN_URL` | OpenHIM admin API URL | `https://openhim:8080` |
-| `OPENHIM_ADMIN_USER` | OpenHIM admin user | `admin@openhim.org` |
+| `CEC_ATTRIBUTE_CODE` | CEC attribute code | `cec` |
+| `CEC_ATTRIBUTE_ID` | Explicit CEC attribute UID | (empty) |
+| `TRANSFORM_CEC` | Enable CEC enrichment | `true` |
+| `DATAELEMENT_MAPPING_CSV_PATH` | DataElement CSV path | (empty - skipped) |
+| `OPTION_MAPPING_CSV_PATH` | Option code CSV path | (empty - skipped) |
+| `OPENHIM_ADMIN_URL` | OpenHIM admin API URL; use `https://` | `https://openhim:8080` |
+| `OPENHIM_ADMIN_USER` | OpenHIM admin email (not a client ID) | `admin@openhim.org` |
 | `OPENHIM_ADMIN_PASS` | OpenHIM admin password | (required for registration) |
 
 ---
@@ -66,9 +71,29 @@ cp .env.example .env
     --env-file .env.prod \
     --register
 
+# Deploy over a non-standard SSH port
+./deploy.sh --server user@prod-server --ssh-port 2222 --register
+
+# Deploy with an SSH password prompt (requires sshpass)
+./deploy.sh --server user@prod-server --ssh-password --register
+
+# Non-interactive password deployment
+SSHPASS='your-password' ./deploy.sh --server user@prod-server
+
 # Deploy with openfn mediator support
 ./deploy.sh --server user@prod-server --openfn --register
 ```
+
+Password authentication uses `sshpass -e`, so the password is read from the
+`SSHPASS` environment variable and is not exposed in the SSH/rsync command line.
+Install `sshpass` first, for example: `sudo apt-get install sshpass`.
+
+Remote deployment installs and enables the systemd timer with `sudo` on the
+target server, so the remote deployment user must have sudo privileges. The
+script prompts for the remote sudo password when required.
+
+The deployment also creates the external `openhim-network` Docker network if it
+does not already exist.
 
 **Script Options:**
 | Option | Description |
@@ -77,6 +102,8 @@ cp .env.example .env
 | `--server USER@HOST` | Remote server for SSH deployment |
 | `--path PATH` | Remote deployment path (default: `/opt/openhim-mediators/event-custom-data-code`) |
 | `--ssh-key PATH` | SSH private key for authentication |
+| `--ssh-port PORT` | SSH port for deployment (default: `22`) |
+| `--ssh-password` | Prompt for SSH password (requires `sshpass`; `SSHPASS` can be exported instead) |
 | `--env-file PATH` | Local .env file to copy (default: `.env`) |
 | `--openfn` | Also deploy openfn mediator configuration |
 
@@ -159,22 +186,24 @@ docker run -d \
 
 ### Manual Registration
 ```bash
-# Load OpenHIM credentials
-source .env
+# Load OpenHIM settings without executing .env as shell code
+OPENHIM_URL="$(sed -n 's/^OPENHIM_ADMIN_URL=//p' .env | tr -d '\r')"
+OPENHIM_USER="$(sed -n 's/^OPENHIM_ADMIN_USER=//p' .env | tr -d '\r')"
 
-# Register mediator
+# Register mediator. Curl prompts for the password.
 curl -k -X POST \
-  -u "$OPENHIM_ADMIN_USER:$OPENHIM_ADMIN_PASS" \
+  -u "$OPENHIM_USER" \
   -H "Content-Type: application/json" \
-  -d @event-custom-data-code-mediator.json \
-  "$OPENHIM_ADMIN_URL/api/mediators"
+  --data-binary @event-orgunit-custom-code-mediator.json \
+  "$OPENHIM_URL/mediators"
 ```
 
+`OPENHIM_ADMIN_USER` must be an OpenHIM admin email, not a client ID. `deploy.sh` first tries Basic auth, then falls back to local auth (`POST /authenticate/local`) and reuses the session cookie. If the manual command returns `401`, Basic auth is disabled or the credentials are wrong.
+
 ### Verify Registration
-1. Open OpenHIM Console: `https://your-openhim.org:8080`
-2. Go to **Mediators** → Verify `event-custom-data-code` is listed
-3. Go to **Channels** → Verify `event-custom-data-code-channel` is Active
-4. Test channel: `POST https://your-openhim.org:8080/event-custom-data-code`
+1. Open OpenHIM Console and go to **Mediators** → Verify `Event OrgUnit Custom Code Mediator` is listed
+2. The default channel is stored in the mediator config. Install it from the mediator page when needed.
+3. HTTP routing only works after the mediator exposes the endpoint declared in `event-orgunit-custom-code-mediator.json` (currently `event-custom-data-code:3000`).
 
 ---
 
@@ -217,7 +246,7 @@ job:
     - name: "transform-events"
       language: "shell"
       code: |
-        echo '{"state": {}, "configuration": {...}}' | python3 /opt/openhim-mediators/event-custom-data-code/openfn-event-custom-data-code.py
+        echo '{"state": {}, "configuration": {...}}' | python3 /opt/openhim-mediators/event-custom-data-code/openfn-event-orgunit-custom-code.py
 ```
 
 ### Option 3: Direct Python (Using @openfn/language-python)
@@ -387,7 +416,9 @@ docker compose logs -f -t
 | `DHIS2 connection timeout` | Check network/firewall, verify `DHIS2_BASE_URL` |
 | `401 Unauthorized` | Verify `DHIS2_USER` and `DHIS2_PASS` |
 | `No attribute mapping` | Check `MAPPING_CSV_PATH` or verify org units have `code_bunec` attribute |
-| `OpenHIM registration fails` | Verify `OPENHIM_ADMIN_*` credentials, check OpenHIM API accessibility |
+| `OpenHIM registration fails` | Verify `OPENHIM_ADMIN_*` credentials; use `$OPENHIM_ADMIN_URL/mediators` and do not append `/api` |
+| `curl: (52) Empty reply from server` | Change `OPENHIM_ADMIN_URL` from `http://` to `https://`; OpenHIM's API is normally HTTPS |
+| `401` from `/mediators` or `/authenticate/local` | Use the OpenHIM admin email, not a client ID; verify the password. If Basic auth is disabled, `deploy.sh` falls back to local auth |
 
 ### Debug Commands
 ```bash
@@ -402,12 +433,12 @@ print(r.status_code, r.json())
 "
 
 # Test mediator directly
-echo '{"config": {"EVENTS_QUERY_PARAMS": "..."}}' | docker compose exec -T event-custom-data-code python3 event-custom-data-code.py
+echo '{"config": {"EVENTS_QUERY_PARAMS": "..."}}' | docker compose exec -T event-custom-data-code python3 event-orgunit-custom-code.py
 
 # Check CSV mapping
 docker compose exec event-custom-data-code python3 -c "
 from core.mapping import load_csv_mapping
-config = {'mapping_csv_path': '/app/mapping.csv', 'mapping_csv_delimiter': ',', 'mapping_csv_uid_col': 'orgUnit_uid', 'mapping_csv_code_col': 'custom_code'}
+config = {'mapping_csv_path': '/app/mappings/orgunit_mapping.csv', 'mapping_csv_delimiter': ',', 'mapping_csv_uid_col': 'orgUnit_uid', 'mapping_csv_code_col': 'custom_code'}
 print(load_csv_mapping(config))
 "
 ```
@@ -465,14 +496,17 @@ event-custom-data-code/
 │   ├── fixtures/
 │   ├── conftest.py
 │   └── test_*.py
-├── event-custom-data-code.py        # OpenHIM entry point
-├── openfn-event-custom-data-code.py # openfn entry point
+├── mappings/                        # All CSV mapping files
+│   ├── orgunit_mapping.csv
+│   ├── dataelement_mapping.csv
+│   └── option_mapping.csv
+├── event-orgunit-custom-code.py        # OpenHIM entry point
+├── openfn-event-orgunit-custom-code.py # openfn entry point
 ├── test_script.py                       # Test script
 ├── deploy.sh                            # Deployment script
 ├── Dockerfile
 ├── docker-compose.yml
-├── event-custom-data-code-mediator.json
-├── mapping.csv.example
+├── event-orgunit-custom-code-mediator.json
 ├── openfn-job.example.yml
 ├── requirements.txt
 ├── requirements-test.txt
@@ -488,7 +522,7 @@ event-custom-data-code/
 
 For issues or questions:
 1. Check logs: `docker compose logs -f`
-2. Run test script: `python3 test_script.py --csv mapping.csv.example`
+2. Run test script: `python3 test_script.py --csv mappings/orgunit_mapping.csv`
 3. Verify DHIS2 connectivity and credentials
 4. Check OpenHIM mediator/channel status
 
@@ -511,13 +545,13 @@ Requires=docker.service
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/openhim-mediators/event-custom-data-code
-ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code
+ExecStart=/usr/bin/env bash /opt/openhim-mediators/event-custom-data-code/run_daily.sh --cron
 # Run with specific days back (e.g., last 7 days)
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --days-back 7
+# ExecStart=/usr/bin/env bash /opt/openhim-mediators/event-custom-data-code/run_daily.sh --cron --days-back 7
 # Run for specific date (YYYYMMDD format)
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --date 20261114
+# ExecStart=/usr/bin/env bash /opt/openhim-mediators/event-custom-data-code/run_daily.sh --cron --date 20261114
 # Run with multiple program stages
-# ExecStart=/usr/bin/docker compose --env-file .env run --rm event-custom-data-code --program-stage k0wtavEb314 --program-stage abc123
+# ExecStart=/usr/bin/env bash /opt/openhim-mediators/event-custom-data-code/run_daily.sh --cron --program-stage k0wtavEb314 --program-stage abc123
 Restart=no
 ```
 
@@ -530,7 +564,7 @@ Runs the service daily at 2:00 AM, with persistent history:
 Description=Daily event export timer for event-custom-data-code mediator
 
 [Timer]
-OnCalendar=daily at 02:00:00
+OnCalendar=*-*-* 02:00:00
 Persistent=true
 
 # Alternative: Run every 6 hours
@@ -549,14 +583,14 @@ After deployment, enable the timer:
 
 ```bash
 systemctl daemon-reload
-systemctl enable --now event-custom-data-code.timer
+systemctl enable --now event-orgunit-custom-code.timer
 
 # Check status
-systemctl status event-custom-data-code.timer
+systemctl status event-orgunit-custom-code.timer
 systemctl list-timers --all
 
 # View logs
-journalctl -u event-custom-data-code.timer -f
+journalctl -u event-orgunit-custom-code.timer -f
 ```
 
 ### Alternative: Cron (Still Supported)

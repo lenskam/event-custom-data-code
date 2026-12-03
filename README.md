@@ -102,19 +102,20 @@ python adapters/openhim_adapter.py
 | `DHIS2_PAT` | (empty) | DHIS2 Personal Access Token (Bearer) |
 | `EVENTS_QUERY_PARAMS` | (required) | DHIS2 event query parameters |
 | `EVENT_QUERY_DEFAULT` | (empty) | Default query parameters override |
-| `MAPPING_CSV_PATH` | (empty) | CSV mapping file path (orgUnit → custom code) |
+| `MAPPING_CSV_PATH` | (empty) | OrgUnit CSV path; shipped `.env` uses `mappings/orgunit_mapping.csv` |
 | `MAPPING_CSV_DELIMITER` | `,` | CSV delimiter |
 | `MAPPING_CSV_UID_COL` | `orgUnit_uid` | CSV column for orgUnit UID |
 | `MAPPING_CSV_CODE_COL` | `custom_code` | CSV column for custom code |
 | `CEC_ATTRIBUTE_CODE` | `cec` | CEC attribute code |
+| `CEC_ATTRIBUTE_ID` | (empty) | Explicit CEC attribute UID (optional) |
 | `TRANSFORM_CEC` | `true` | Enable CEC transformation |
-| `DATAELEMENT_MAPPING_CSV_PATH` | (empty) | CSV mapping file (DataElement → SIGEC) |
-| `DATAELEMENT_MAPPING_DELIMITER` | `,` | CSV delimiter |
+| `DATAELEMENT_MAPPING_CSV_PATH` | (empty) | CSV path (DataElement → SIGEC); shipped `.env` leaves it empty |
+| `DATAELEMENT_MAPPING_CSV_DELIMITER` | `,` | CSV delimiter |
 | `DATAELEMENT_MAPPING_DHIS2_COL` | `dhis2_id` | CSV column for DHIS2 data element ID |
 | `DATAELEMENT_MAPPING_SIGEC_COL` | `sigec_id` | CSV column for SIGEC data element ID |
 | `TRANSFORM_DATAELEMENTS` | `true` | Enable DataElement transformation |
-| `OPTION_MAPPING_CSV_PATH` | (empty) | CSV mapping file (Option → SIGEC) |
-| `OPTION_MAPPING_DELIMITER` | `,` | CSV delimiter |
+| `OPTION_MAPPING_CSV_PATH` | (empty) | CSV path (Option → SIGEC); shipped `.env` leaves it empty |
+| `OPTION_MAPPING_CSV_DELIMITER` | `,` | CSV delimiter |
 | `OPTION_MAPPING_DHIS2_COL` | `dhis2_option_code` | CSV column for DHIS2 option code |
 | `OPTION_MAPPING_SIGEC_COL` | `sigec_option_code` | CSV column for SIGEC option code |
 | `TRANSFORM_OPTIONS` | `true` | Enable Option transformation |
@@ -135,21 +136,29 @@ python adapters/openhim_adapter.py
 
 ### CSV Mapping Files
 
-#### OrgUnit Mapping (`mapping.csv`)
+All mapping files live in the `mappings/` directory.
+
+#### OrgUnit Mapping (`mappings/orgunit_mapping.csv`)
 ```
 orgunit_uid,custom_code
 cfCqpzvsgXZ,BUNEC001
 O6uvpzGd5pu,BUNEC002
 ```
 
-#### DataElement Mapping
+#### DataElement Mapping (`mappings/dataelement_mapping.csv`)
+The shipped file contains only the header. Populate it and set
+`DATAELEMENT_MAPPING_CSV_PATH=mappings/dataelement_mapping.csv` to enable the
+transformation.
 ```
-dhis2_id,sigec_id
-de1,SIGEC_DE_001
-de2,SIGEC_DE_002
+dhis2_id,sigec_id,dhis2_name,sigec_name
+de1,SIGEC_DE_001,Antenatal Care First Visit,PRENATAL_VISIT_1
+de2,SIGEC_DE_002,Delivery,DELIVERY
 ```
 
-#### Option Mapping
+#### Option Mapping (`mappings/option_mapping.csv`)
+The shipped file contains only the header. Populate it and set
+`OPTION_MAPPING_CSV_PATH=mappings/option_mapping.csv` to enable the
+transformation.
 ```
 dhis2_option_code,sigec_option_code
 ANC1,SIGEC_ANC_1
@@ -163,7 +172,7 @@ DEL1,SIGEC_DEL_1
 The mediator reads JSON from stdin and writes JSON to stdout:
 
 ```bash
-echo '{"config": {"mapping_csv_path": "mapping.csv"}}' | python adapters/openhim_adapter.py
+echo '{"config": {"mapping_csv_path": "mappings/orgunit_mapping.csv"}}' | python adapters/openhim_adapter.py
 ```
 
 ### OpenFn Job
@@ -175,7 +184,7 @@ echo '{"config": {"mapping_csv_path": "mapping.csv"}}' | python adapters/openhim
     "DHIS2_BASE_URL": "https://dhis2.example.com",
     "DHIS2_PAT": "your-pat-token",
     "EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy",
-    "MAPPING_CSV_PATH": "mapping.csv"
+    "MAPPING_CSV_PATH": "mappings/orgunit_mapping.csv"
   }
 }
 ```
@@ -184,11 +193,11 @@ echo '{"config": {"mapping_csv_path": "mapping.csv"}}' | python adapters/openhim
 
 ```bash
 # Install service and timer
-sudo cp systemd/event-custom-data-code.service /etc/systemd/system/
-sudo cp systemd/event-custom-data-code.timer /etc/systemd/system/
+sudo cp systemd/event-orgunit-custom-code.service /etc/systemd/system/
+sudo cp systemd/event-orgunit-custom-code.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable event-custom-data-code.timer
-sudo systemctl start event-custom-data-code.timer
+sudo systemctl enable event-orgunit-custom-code.timer
+sudo systemctl start event-orgunit-custom-code.timer
 ```
 
 ## Testing
@@ -232,9 +241,12 @@ event-custom-data-code/
 ├── adapters/
 │   ├── openhim_adapter.py # OpenHIM mediator
 │   └── openfn_adapter.py  # OpenFn adapter
-├── data/
-│   ├── mapping.csv.example
+├── mappings/
+│   ├── orgunit_mapping.csv
+│   ├── orgunit_mapping.csv.example
+│   ├── dataelement_mapping.csv
 │   ├── dataelement_mapping.csv.example
+│   ├── option_mapping.csv
 │   └── option_mapping.csv.example
 ├── docs/
 │   ├── ARCHITECTURE.md
@@ -243,8 +255,8 @@ event-custom-data-code/
 ├── scripts/
 │   └── verify_cec_attribute.py
 ├── systemd/
-│   ├── event-custom-data-code.service
-│   └── event-custom-data-code.timer
+│   ├── event-orgunit-custom-code.service
+│   └── event-orgunit-custom-code.timer
 ├── tests/
 │   ├── conftest.py
 │   ├── test_config.py

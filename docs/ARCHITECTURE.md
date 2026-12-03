@@ -182,7 +182,10 @@ This OpenHIM mediator exports events from DHIS2, transforms them by replacing or
 
 ### 2. CEC Attribute (Facility Level)
 
-**Source:** DHIS2 organisationUnit attribute `cec` (configurable via `CEC_ATTRIBUTE_CODE`)
+**Source:** DHIS2 organisationUnit attribute `cec` (configurable via `CEC_ATTRIBUTE_CODE` / `CEC_ATTRIBUTE_ID`)
+
+**Note:** CEC is independent of the orgUnit CSV mapping. It is still resolved
+from DHIS2 when `MAPPING_CSV_PATH` is configured, unless `TRANSFORM_CEC=false`.
 
 **Transformation:** Add `cec` field to each event payload
 ```python
@@ -191,9 +194,9 @@ event['cec'] = cec_map.get(event['orgUnit'])  # original UID before transform
 
 ### 3. DataElement & Option Mapping (DHIS2 → SIGEC BUNEC)
 
-**Source:** CSV files
-- `dataelement_mapping.csv`: `dhis2_id` → `sigec_id` + `dhis2_name` → `sigec_name`
-- `option_mapping.csv`: `dhis2_option_code` → `sigec_option_code`
+**Source:** CSV files in `mappings/`
+- `mappings/dataelement_mapping.csv`: `dhis2_id` → `sigec_id` + `dhis2_name` → `sigec_name`
+- `mappings/option_mapping.csv`: `dhis2_option_code` → `sigec_option_code`
 
 **Transformation:**
 ```python
@@ -302,11 +305,12 @@ DHIS2_PAT=your_pat_token
 
 ### Optional - Mapping
 ```bash
-MAPPING_CSV_PATH=mapping.csv
+MAPPING_CSV_PATH=mappings/orgunit_mapping.csv
 MAPPING_CSV_DELIMITER=,
 MAPPING_CSV_UID_COL=orgUnit_uid
 MAPPING_CSV_CODE_COL=custom_code
 CEC_ATTRIBUTE_CODE=cec
+# CEC_ATTRIBUTE_ID=
 ```
 
 ### Optional - Transformations
@@ -314,8 +318,10 @@ CEC_ATTRIBUTE_CODE=cec
 TRANSFORM_DATAELEMENTS=true
 TRANSFORM_OPTIONS=true
 TRANSFORM_CEC=true
-DATAELEMENT_MAPPING_CSV=dataelement_mapping.csv
-OPTION_MAPPING_CSV=option_mapping.csv
+DATAELEMENT_MAPPING_CSV_PATH=
+OPTION_MAPPING_CSV_PATH=
+DATAELEMENT_MAPPING_CSV_DELIMITER=,
+OPTION_MAPPING_CSV_DELIMITER=,
 ```
 
 ### Optional - Sync Log

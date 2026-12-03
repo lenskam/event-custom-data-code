@@ -16,9 +16,6 @@ import logging
 import sys
 from typing import Dict, Any, List, Optional
 
-# Add parent directory to path for imports
-sys.path.insert(0, '/home/kamdemlens/projects/intero-DHIS2-SIGEC/IT Special Consultant - Interopérabilité DHIS2-SIGEC 2026/src/openhim-mediators/event-custom-data-code')
-
 from core.config import read_config, validate_config, load_dotenv
 from core.dhis2_client import DHIS2Client
 from core.mapping import resolve_attribute_map, MappingConfigurationError
@@ -41,10 +38,10 @@ DEFAULT_EVENT_QUERY = (
 )
 
 # Mock DHIS2 responses for testing.
-# The mock events use orgUnit UIDs that exist in the shipped mapping.csv
-# (TXOrkshA5jJ, hzc0KeiErBl) plus one deliberately unknown UID, so mock mode
-# exercises a real transformation whether the mapping comes from the CSV or
-# from the mocked DHIS2 attribute lookup.
+# The mock events use orgUnit UIDs that exist in the shipped
+# mappings/orgunit_mapping.csv (TXOrkshA5jJ, hzc0KeiErBl) plus one deliberately
+# unknown UID, so mock mode exercises a real transformation whether the mapping
+# comes from the CSV or from the mocked DHIS2 attribute lookup.
 MOCK_ORG_UNITS = {
     "organisationUnits": [
         {"id": "TXOrkshA5jJ", "attributeValues": [{"attribute": {"code": "code_bunec"}, "value": "BUNEC001"}]},
@@ -313,7 +310,7 @@ Examples:
   python test_script.py
 
   # Run in mock mode with CSV mapping
-  python test_script.py --csv mapping.csv.example
+  python test_script.py --csv mappings/orgunit_mapping.csv
 
   # Run against real DHIS2 (requires DHIS2 credentials in .env)
   python test_script.py --real

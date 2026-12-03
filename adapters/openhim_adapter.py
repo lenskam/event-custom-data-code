@@ -76,18 +76,17 @@ def run_mediator(config_overrides: Optional[Dict] = None) -> int:
         attr_map, mapping_source = resolve_attribute_map(client, config)
         logger.info(f"Resolved {len(attr_map)} org unit mappings from {mapping_source}")
 
-        # Resolve the CEC attribute mapping from DHIS2 (always from DHIS2, no CSV fallback)
-        # Skip CEC when CSV mapping is configured - CSV is authoritative, no DHIS2 calls allowed
-        csv_path = (config.get('mapping_csv_path') or '').strip()
-        if csv_path:
-            cec_map = {}
-            cec_source = 'skipped (CSV configured)'
-            transform_cec = False
-            logger.info("CEC resolution skipped - CSV mapping is authoritative")
-        else:
-            transform_cec = config.get('transform_cec', True)
+        # Resolve the CEC attribute mapping from DHIS2. CEC is independent of
+        # the orgUnit CSV mapping, so it is still resolved when MAPPING_CSV_PATH
+        # is configured.
+        transform_cec = config.get('transform_cec', True)
+        if transform_cec:
             cec_map, cec_source = resolve_cec_map(client, config)
             logger.info(f"Resolved {len(cec_map)} CEC mappings from {cec_source} (transform_cec={transform_cec})")
+        else:
+            cec_map = {}
+            cec_source = 'disabled'
+            logger.info("CEC resolution disabled (transform_cec=false)")
 
         # Resolve DataElement mapping from CSV (Phase 6)
         transform_dataelements = config.get('transform_dataelements', True)

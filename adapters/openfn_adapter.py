@@ -130,6 +130,7 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
         'MAPPING_CSV_UID_COL': 'mapping_csv_uid_col',
         'MAPPING_CSV_CODE_COL': 'mapping_csv_code_col',
         'CEC_ATTRIBUTE_CODE': 'cec_attribute_code',
+        'CEC_ATTRIBUTE_ID': 'cec_attribute_id',
         'TRANSFORM_CEC': 'transform_cec',
         'DATAELEMENT_MAPPING_CSV_PATH': 'dataelement_mapping_csv_path',
         'DATAELEMENT_MAPPING_CSV_DELIMITER': 'dataelement_mapping_csv_delimiter',
@@ -143,8 +144,11 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
         'TRANSFORM_OPTIONS': 'transform_options',
     }
     normalized_config = {}
+    boolean_keys = {'transform_cec', 'transform_dataelements', 'transform_options'}
     for k, v in configuration.items():
         normalized_key = key_mapping.get(k, k.lower())
+        if normalized_key in boolean_keys and isinstance(v, str):
+            v = v.strip().lower() == 'true'
         normalized_config[normalized_key] = v
 
     # Merge configuration with environment variables
@@ -169,18 +173,17 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
     attr_map, mapping_source = resolve_attribute_map(client, config)
     logger.info(f"Resolved {len(attr_map)} org unit mappings from {mapping_source}")
 
-    # Resolve the CEC attribute mapping from DHIS2 (always from DHIS2, no CSV fallback)
-    # Skip CEC when CSV mapping is configured - CSV is authoritative, no DHIS2 calls allowed
-    csv_path = (config.get('mapping_csv_path') or '').strip()
-    if csv_path:
-        cec_map = {}
-        cec_source = 'skipped (CSV configured)'
-        transform_cec = False
-        logger.info("CEC resolution skipped - CSV mapping is authoritative")
-    else:
-        transform_cec = config.get('transform_cec', True)
+    # Resolve the CEC attribute mapping from DHIS2. CEC is independent of the
+    # orgUnit CSV mapping, so it is still resolved when MAPPING_CSV_PATH is
+    # configured.
+    transform_cec = config.get('transform_cec', True)
+    if transform_cec:
         cec_map, cec_source = resolve_cec_map(client, config)
         logger.info(f"Resolved {len(cec_map)} CEC mappings from {cec_source} (transform_cec={transform_cec})")
+    else:
+        cec_map = {}
+        cec_source = 'disabled'
+        logger.info("CEC resolution disabled (transform_cec=false)")
 
     # Resolve DataElement mapping from CSV (Phase 6)
     transform_dataelements = config.get('transform_dataelements', True)

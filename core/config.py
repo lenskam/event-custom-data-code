@@ -47,7 +47,7 @@ def load_dotenv(path: str = '.env', override: bool = False) -> Dict[str, str]:
     Existing environment variables are preserved unless override=True.
     Values may be quoted with single or double quotes; lines starting with
     '#' are ignored. Unquoted values may carry a trailing inline comment
-    (e.g. 'MAPPING_CSV_PATH=mapping.csv  # or leave empty').
+    (e.g. 'MAPPING_CSV_PATH=mappings/orgunit_mapping.csv  # or leave empty').
 
     Args:
         path: Path to the .env file
@@ -130,6 +130,7 @@ def read_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
         'mapping_csv_code_col': os.getenv('MAPPING_CSV_CODE_COL', 'custom_code'),
         # CEC Attribute Transformation (Phase 5)
         'cec_attribute_code': os.getenv('CEC_ATTRIBUTE_CODE', 'cec'),
+        'cec_attribute_id': os.getenv('CEC_ATTRIBUTE_ID', ''),
         'transform_cec': os.getenv('TRANSFORM_CEC', 'true').lower() == 'true',
         # DataElement & Option Transformation (Phase 6)
         'dataelement_mapping_csv_path': os.getenv('DATAELEMENT_MAPPING_CSV_PATH', ''),

@@ -82,10 +82,13 @@ core/
    event['cec'] = cec_map.get(original_org_unit_uid)
    ```
 4. Add enable/disable flag: `TRANSFORM_CEC=true|false`
+5. Resolve CEC independently of the orgUnit CSV mapping; set
+   `TRANSFORM_CEC=false` to skip the DHIS2 attribute lookup.
 
 **Config:**
 ```bash
 CEC_ATTRIBUTE_CODE=cec
+# CEC_ATTRIBUTE_ID=
 TRANSFORM_CEC=true
 ```
 
@@ -99,9 +102,9 @@ core/
 ├── mapping.py              # Add dataelement/option mapping loaders
 ├── transformer.py          # Add transformation logic
 ├── config.py               # Add config options
-data/
+mappings/
 ├── dataelement_mapping.csv # dhis2_id,sigec_id,dhis2_name,sigec_name
-└── option_mapping.csv      # dhis2_code,sigec_code
+└── option_mapping.csv      # dhis2_option_code,sigec_option_code
 ```
 
 **Implementation Steps:**
@@ -125,10 +128,10 @@ data/
 ```bash
 TRANSFORM_DATAELEMENTS=true
 TRANSFORM_OPTIONS=true
-DATAELEMENT_MAPPING_CSV=dataelement_mapping.csv
-OPTION_MAPPING_CSV=option_mapping.csv
-DATAELEMENT_CSV_DELIMITER=,
-OPTION_CSV_DELIMITER=,
+DATAELEMENT_MAPPING_CSV_PATH=mappings/dataelement_mapping.csv
+OPTION_MAPPING_CSV_PATH=mappings/option_mapping.csv
+DATAELEMENT_MAPPING_CSV_DELIMITER=,
+OPTION_MAPPING_CSV_DELIMITER=,
 ```
 
 ---
@@ -189,19 +192,18 @@ services:
 
 #### 8.2 Systemd Service + Timer
 ```ini
-# /etc/systemd/system/event-custom-data-code.service
+# /etc/systemd/system/event-orgunit-custom-code.service
 [Unit]
-Description=event-custom-data-code mediator
+Description=event-orgunit-custom-code mediator
 After=docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/mediator
-ExecStart=/usr/bin/docker compose up --abort-on-container-exit
-User=mediator
+WorkingDirectory=/opt/openhim-mediators/event-custom-data-code
+ExecStart=/usr/bin/env bash /opt/openhim-mediators/event-custom-data-code/run_daily.sh --cron
 
-# /etc/systemd/system/event-custom-data-code.timer
+# /etc/systemd/system/event-orgunit-custom-code.timer
 [Unit]
 Description=Daily event export at 2 AM
 [Timer]

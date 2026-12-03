@@ -11,18 +11,21 @@ Config via environment variables:
 - EVENTS_QUERY_PARAMS: Query params for events endpoint (e.g., program=xxx&orgUnit=yyy&fields=...)
 - DHIS2_USER: DHIS2 username for Basic Auth
 - DHIS2_PASS: DHIS2 password for Basic Auth
-- MAPPING_CSV_PATH: Path to CSV file with mapping (orgUnit_uid,custom_code) - bypasses DHIS2 attribute fetch
+- MAPPING_CSV_PATH: Path to orgUnit CSV mapping (orgunit_uid,custom_code)
 - MAPPING_CSV_DELIMITER: CSV delimiter (default: ,)
 - MAPPING_CSV_UID_COL: Column name for orgUnit UID (default: orgUnit_uid)
 - MAPPING_CSV_CODE_COL: Column name for custom code (default: custom_code)
+- CEC_ATTRIBUTE_CODE: CEC attribute code (default: cec)
+- DATAELEMENT_MAPPING_CSV_PATH: Optional DataElement CSV mapping path
+- OPTION_MAPPING_CSV_PATH: Optional Option code CSV mapping path
 
 Usage as OpenHIM mediator:
     OpenHIM passes incoming message via stdin as JSON, expects JSON on stdout.
 
 Usage as standalone CLI:
-    echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-custom-data-code.py
+    echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-orgunit-custom-code.py
     # Or with CSV mapping:
-    MAPPING_CSV_PATH=/path/to/mapping.csv python3 event-custom-data-code.py < input.json
+    MAPPING_CSV_PATH=mappings/orgunit_mapping.csv python3 event-orgunit-custom-code.py < input.json
 """
 
 import logging

@@ -33,7 +33,7 @@
 #   # Or use shell adaptor with the CLI script:
 #   # language: "shell"
 #   # code: |
-#   #   echo '{"state": {}, "configuration": {...}}' | python3 openfn-event-custom-data-code.py
+#   #   echo '{"state": {}, "configuration": {...}}' | python3 openfn-event-orgunit-custom-code.py
 
 # Configuration options (all optional, can be set via environment variables):
 # - DHIS2_BASE_URL: DHIS2 API base URL

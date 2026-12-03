@@ -2,7 +2,7 @@
 # Deploy: docker compose --env-file .env up -d
 # View logs: docker compose logs -f
 #
-# For CSV mapping: place mapping.csv in ./mapping/ and uncomment volumes section
+# For CSV mappings: place files in ./mappings/ and uncomment the volumes section
 
 version: '3.8'
 
@@ -15,9 +15,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
-    # Optional: Mount CSV mapping file (create ./mapping/mapping.csv from mapping.csv.example)
+    # Optional: Mount mapping files to update them without rebuilding the image.
     # volumes:
-    #   - ./mapping:/app/mapping:ro
+    #   - ./mappings:/app/mappings:ro
     # No exposed ports - mediator is invoked via OpenHIM channel HTTP call
     # The container runs the script on stdin/stdout when triggered
     logging:

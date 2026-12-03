@@ -33,19 +33,52 @@ BLUE='\033[0;34m'
 NC='\033[0m'
 
 log_info() {
-    [[ "$VERBOSE" == true ]] && echo -e "${BLUE}[INFO]${NC} $1"
+    if [[ "$VERBOSE" == true ]]; then
+        echo -e "${BLUE}[INFO]${NC} $1"
+    fi
 }
 
 log_success() {
-    [[ "$VERBOSE" == true ]] && echo -e "${GREEN}[SUCCESS]${NC} $1"
+    if [[ "$VERBOSE" == true ]]; then
+        echo -e "${GREEN}[SUCCESS]${NC} $1"
+    fi
 }
 
 log_warning() {
-    [[ "$VERBOSE" == true ]] && echo -e "${YELLOW}[WARNING]${NC} $1"
+    if [[ "$VERBOSE" == true ]]; then
+        echo -e "${YELLOW}[WARNING]${NC} $1"
+    fi
 }
 
 log_error() {
     echo -e "${RED}[ERROR]${NC} $1" >&2
+}
+
+# Read a KEY=VALUE entry from an env file without executing it as shell code.
+read_env_value() {
+    local key="$1"
+    local file="$2"
+    local line name value
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+
+        name="${line%%=*}"
+        name="${name%"${name##*[![:space:]]}"}"
+        [[ "$name" != "$key" ]] && continue
+
+        value="${line#*=}"
+        if [[ ${#value} -ge 2 && "$value" == \"*\" ]]; then
+            value="${value:1:${#value}-2}"
+        elif [[ ${#value} -ge 2 && "$value" == \'*\' ]]; then
+            value="${value:1:${#value}-2}"
+        fi
+        printf '%s' "$value"
+        return 0
+    done < "$file"
+    return 0
 }
 
 # Parse arguments
@@ -145,9 +178,9 @@ if [[ ! -f "$COMPOSE_FILE" ]]; then
     exit 1
 fi
 
-# Load base query from .env (without date params)
+# Load base query from .env (without date params) without executing .env as shell code.
 cd "$MEDIATOR_DIR"
-source "$ENV_FILE"
+EVENTS_QUERY_PARAMS="$(read_env_value EVENTS_QUERY_PARAMS "$ENV_FILE" || true)"
 
 # Extract base query params (remove existing updatedAfter/updatedBefore if present)
 BASE_QUERY="${EVENTS_QUERY_PARAMS:-}"

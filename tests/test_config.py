@@ -27,6 +27,7 @@ class TestReadConfig:
         assert config["mapping_csv_delimiter"] == ","
         assert config["mapping_csv_uid_col"] == "orgUnit_uid"
         assert config["mapping_csv_code_col"] == "custom_code"
+        assert config["cec_attribute_id"] == ""
 
     def test_read_config_from_env(self):
         """Test reading config from environment variables."""
@@ -42,6 +43,7 @@ class TestReadConfig:
             "MAPPING_CSV_DELIMITER": ";",
             "MAPPING_CSV_UID_COL": "uid",
             "MAPPING_CSV_CODE_COL": "code",
+            "CEC_ATTRIBUTE_ID": "cec-attribute-uid",
         }
 
         with patch.dict(os.environ, env_vars, clear=True):
@@ -56,6 +58,7 @@ class TestReadConfig:
         assert config["mapping_csv_delimiter"] == ";"
         assert config["mapping_csv_uid_col"] == "uid"
         assert config["mapping_csv_code_col"] == "code"
+        assert config["cec_attribute_id"] == "cec-attribute-uid"
 
     def test_read_config_with_overrides(self):
         """Test reading config with overrides."""

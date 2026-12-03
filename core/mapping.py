@@ -38,8 +38,8 @@ def _resolve_csv_path(csv_path: str) -> str:
 
     A relative path is resolved against the current working directory first,
     then against the mediator package directory. The latter lets a config
-    such as 'MAPPING_CSV_PATH=mapping.csv' keep working regardless of the
-    directory the mediator is invoked from.
+    such as 'MAPPING_CSV_PATH=mappings/orgunit_mapping.csv' keep working
+    regardless of which directory the mediator is invoked from.
 
     Args:
         csv_path: The configured path
@@ -70,8 +70,9 @@ def load_csv_mapping(config: Dict[str, Any]) -> Dict[str, str]:
     - orgUnit_uid (default): The DHIS2 orgUnit UID
     - custom_code (default): The custom code to replace with (e.g., code_bunec value)
 
-    Column names are matched case-insensitively, so the shipped mapping.csv
-    header 'orgunit_uid' matches the default 'orgUnit_uid'.
+    Column names are matched case-insensitively, so the shipped
+    mappings/orgunit_mapping.csv header 'orgunit_uid' matches the default
+    'orgUnit_uid'.
 
     Args:
         config: Configuration dictionary with CSV options
