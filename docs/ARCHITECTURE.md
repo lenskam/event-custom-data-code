@@ -49,7 +49,7 @@ This OpenHIM mediator exports events from DHIS2, transforms them by replacing or
 │                             ▼                                               │
 │                    ┌────────────────────┐                                   │
 │                    │    OpenHIM Core     │                                   │
-│                    │  (stdout capture)   │                                   │
+│                    │  (HTTP response)    │                                   │
 │                    └────────┬────────────┘                                   │
 │                             │                                               │
 │                             │ 2. Route to target channel                    │
@@ -82,29 +82,64 @@ This OpenHIM mediator exports events from DHIS2, transforms them by replacing or
 
 | Adapter | File | Responsibility |
 |---------|------|----------------|
-| OpenHIM | `openhim_adapter.py` | stdin/stdout protocol, mediator entry point |
+| OpenHIM CLI | `openhim_adapter.py` | stdin/stdout protocol and shared `execute_mediator()` core |
+| HTTP | `http_adapter.py` | HTTP endpoint, safe-override validation, health check, threaded server |
+| HTTP entrypoint | `http_mediator.py` | Long-running service entrypoint used by Docker Compose |
 | OpenFn | `openfn_adapter.py` | State-based adapter for OpenFn |
+
+### 3. HTTP Adapter Contract
+
+OpenHIM channels can route to the HTTP service at
+`http://event-custom-data-code:3000/`. The server accepts:
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/` or `/event-custom-data-code` | Execute the mediator |
+| `GET` | `/`, `/health`, `/healthz` | Health check |
+
+Request bodies may be `{}`, `{"config": {...}}`, or a direct safe-override
+object. Only query/transform settings can be overridden over HTTP:
+`events_query_params`, `event_query_default`, `page_size`, `transform_cec`,
+`transform_dataelements`, `transform_options`, and `sync_duplicate_mode`
+(`skip`, `update`, `force`; `prompt` is rejected). Credentials, URLs, mapping
+paths, and the sync DB path remain server-controlled.
+
+The HTTP adapter defaults to `sync_duplicate_mode=skip`. Status codes are
+`200` success, `400` invalid request, `404` unknown path, `405` method not
+allowed, `413` body too large, `422` mapping configuration error, `502`
+upstream DHIS2 error, and `500` internal error.
+
+POST requests are serialized inside the HTTP process to protect the SQLite sync
+log and avoid concurrent full exports. A second POST waits for the current
+export to finish.
+
+The HTTP adapter does not send OpenHIM heartbeats. Registration remains
+visibility-only in the OpenHIM console until a heartbeat sender is added.
 
 ---
 
 ## Data Flow
 
-### Input (from OpenHIM)
+### Input (HTTP or stdin/stdout)
 ```json
 {
   "config": {
-    "dhis2_user": "override_user",
-    "events_query_params": "custom_params"
+    "events_query_params": "program=xxx&orgUnit=yyy",
+    "page_size": 1000,
+    "sync_duplicate_mode": "skip"
   }
 }
 ```
+
+HTTP requests may also pass safe keys directly, without the `config` wrapper.
+Credentials and server-controlled settings cannot be overridden over HTTP.
 
 ### Processing Steps
 
 1. **Configuration Loading**
    - Load `.env` file
-   - Apply OpenHIM message config overrides
-   - Validate required config
+   - HTTP adapter validates safe config overrides (stdin adapter passes message config)
+   - Apply overrides and validate required config
 
 2. **DHIS2 Connection**
    - Initialize DHIS2Client (PAT > Basic Auth)
@@ -139,7 +174,7 @@ This OpenHIM mediator exports events from DHIS2, transforms them by replacing or
    - Return transformed events + metadata
    - Include `targetSystemChannel` for OpenHIM routing
 
-### Output (to OpenHIM stdout)
+### Output (HTTP response or stdout)
 ```json
 {
   "events": [

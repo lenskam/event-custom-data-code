@@ -2,7 +2,11 @@
 # Deploy: docker compose --env-file .env up -d
 # View logs: docker compose logs -f
 #
-# For CSV mappings: place files in ./mappings/ and uncomment the volumes section
+# The default service runs the long-running HTTP adapter so OpenHIM can route
+# POST /event-custom-data-code to it. The daily systemd timer overrides the
+# command with event-orgunit-custom-code.py to run the one-shot batch job.
+#
+# For CSV mappings: place files in ./mappings/ and uncomment the mappings volume.
 
 version: '3.8'
 
@@ -13,25 +17,33 @@ services:
       dockerfile: Dockerfile
     container_name: event-custom-data-code
     restart: unless-stopped
+    command: ["http_mediator.py"]
     env_file:
       - .env
-    # Optional: Mount mapping files to update them without rebuilding the image.
-    # volumes:
-    #   - ./mappings:/app/mappings:ro
-    # No exposed ports - mediator is invoked via OpenHIM channel HTTP call
-    # The container runs the script on stdin/stdout when triggered
+    environment:
+      - HTTP_HOST=0.0.0.0
+      - HTTP_PORT=3000
+      - SYNC_DB_PATH=/app/state/sync_log.db
+    expose:
+      - "3000"
+    volumes:
+      - mediator-state:/app/state
+      # Optional: Mount mapping files to update them without rebuilding the image.
+      # - ./mappings:/app/mappings:ro
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-    # Health check - verify the script can start
     healthcheck:
-      test: ["CMD", "python3", "-c", "import requests; print('OK')"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=5).read()"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
+
+volumes:
+  mediator-state:
 
 networks:
   default:

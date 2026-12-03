@@ -212,13 +212,15 @@ log_info "Running mediator with dynamic query..."
 log_info "Date range: updatedAfter=${UPDATED_AFTER} updatedBefore=${UPDATED_BEFORE}"
 
 # Run mediator via docker compose
-# Use 'run --rm' to execute and remove container after
-# Pass the dynamic query via environment variable
+# Use 'run --rm' to execute and remove container after.
+# Pass the dynamic query via environment variable and override the Compose
+# HTTP command with the one-shot CLI entrypoint.
+set +e
 EVENTS_QUERY_PARAMS="$FINAL_QUERY" docker compose --env-file "$ENV_FILE" run --rm \
     -e EVENTS_QUERY_PARAMS="$FINAL_QUERY" \
-    event-custom-data-code
-
+    event-custom-data-code event-orgunit-custom-code.py
 EXIT_CODE=$?
+set -e
 
 if [[ $EXIT_CODE -eq 0 ]]; then
     log_success "Daily export completed successfully"

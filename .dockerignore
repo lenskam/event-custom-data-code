@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+docs/
+tests/
+*.db
+sync_log.db*

@@ -22,6 +22,8 @@ import logging
 import sys
 from typing import Any, Dict, Optional
 
+import requests
+
 from core.config import read_config, validate_config, load_dotenv
 from core.dhis2_client import DHIS2Client
 from core.mapping import resolve_attribute_map, resolve_cec_map, resolve_dataelement_map, resolve_option_map, MappingConfigurationError
@@ -45,17 +47,35 @@ def read_message() -> Dict[str, Any]:
 
 def run_mediator(config_overrides: Optional[Dict] = None) -> int:
     """
-    Run the mediator core logic.
+    Run the mediator core logic and write the JSON result to stdout.
+
+    This is the CLI/stdin/stdout adapter. Use execute_mediator() when the
+    caller needs the result and HTTP status without writing to stdout.
+    """
+    result, exit_code, _http_status = execute_mediator(config_overrides)
+    print(json.dumps(result, ensure_ascii=False))
+    return exit_code
+
+
+def execute_mediator(
+    config_overrides: Optional[Dict] = None,
+    load_env: bool = True
+) -> tuple[Dict[str, Any], int, int]:
+    """
+    Execute the mediator core logic without writing the result to stdout.
 
     Args:
-        config_overrides: Optional config overrides (e.g., from incoming OpenHIM message config)
+        config_overrides: Optional safe config overrides (e.g., from an HTTP request)
+        load_env: Whether to load .env first. Long-running adapters should load
+            environment once at startup and pass False here.
 
     Returns:
-        Exit code (0 for success, 1 for error)
+        (result_payload, exit_code, http_status)
     """
     try:
         # Load .env file if present (existing env vars win)
-        load_dotenv()
+        if load_env:
+            load_dotenv()
 
         # Read configuration (env vars + OpenHIM message overrides)
         config = read_config(config_overrides)
@@ -65,8 +85,7 @@ def run_mediator(config_overrides: Optional[Dict] = None) -> int:
         error = validate_config(config, require_dhis2_creds=True)
         if error:
             error_result = {'error': 'Missing configuration', 'message': error}
-            print(json.dumps(error_result))
-            return 1
+            return error_result, 1, 400
 
         # Initialize DHIS2 client from config (supports Basic Auth, PAT, or OpenHIM-passed creds)
         client = DHIS2Client.from_config(config)
@@ -208,27 +227,39 @@ def run_mediator(config_overrides: Optional[Dict] = None) -> int:
             result['metadata']['targetSystemChannel'] = target_system_channel
             logger.info(f"Target system channel configured: {target_system_channel}")
 
-        # Output result to stdout (OpenHIM captures this and routes to target channel if configured)
-        print(json.dumps(result, ensure_ascii=False))
-
         logger.info(f"Transformation complete: replaced={result['metadata']['replacedCount']}, "
                     f"missing={result['metadata']['missingCount']}, "
                     f"synced={synced_count}, skipped={skipped_count}, failed={failed_count}")
-        return 0
+        return result, 0, 200
+
+    except MappingConfigurationError as e:
+        error_result = {
+            'error': 'Mapping configuration error',
+            'message': str(e)
+        }
+        logger.exception("Mapping configuration error")
+        return error_result, 1, 422
+
+    except requests.exceptions.RequestException as e:
+        error_result = {
+            'error': 'Upstream DHIS2 error',
+            'message': str(e)
+        }
+        logger.exception("Upstream DHIS2 request failed")
+        return error_result, 1, 502
 
     except Exception as e:
         error_result = {
             'error': 'Internal error',
             'message': str(e)
         }
-        print(json.dumps(error_result))
         logger.exception("Unexpected error")
-        return 1
+        return error_result, 1, 500
 
 
 def fetch_events(client: DHIS2Client, query_params: str, page_size: str = '1000') -> list:
     """Fetch events from DHIS2 with given query parameters."""
-    logger.info(f"Fetching events with params")
+    logger.info("Fetching events with params")
 
     # Parse query params string into dict
     params = {}

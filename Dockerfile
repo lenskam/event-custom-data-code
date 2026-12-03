@@ -24,8 +24,12 @@ COPY core/ ./core/
 COPY adapters/ ./adapters/
 COPY mappings/ ./mappings/
 COPY event-orgunit-custom-code.py .
+COPY http_mediator.py .
 COPY openfn-event-orgunit-custom-code.py .
 COPY test_script.py .
+
+# Persistent state for the sync log when the HTTP service is long-running
+RUN mkdir -p /app/state
 
 # Change ownership to non-root user
 RUN chown -R appuser:appuser /app
@@ -53,6 +57,11 @@ ENV OPTION_MAPPING_CSV_DELIMITER=,
 ENV OPTION_MAPPING_DHIS2_COL=dhis2_option_code
 ENV OPTION_MAPPING_SIGEC_COL=sigec_option_code
 ENV TRANSFORM_OPTIONS=true
+ENV HTTP_HOST=0.0.0.0
+ENV HTTP_PORT=3000
+ENV HTTP_MAX_BODY_BYTES=1048576
 
-# Entrypoint
-ENTRYPOINT ["python3", "event-orgunit-custom-code.py"]
+# Entrypoint: default to the CLI/stdin adapter; Compose overrides the command
+# with http_mediator.py for the long-running OpenHIM HTTP service.
+ENTRYPOINT ["python3"]
+CMD ["event-orgunit-custom-code.py"]

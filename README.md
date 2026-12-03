@@ -4,7 +4,8 @@ OpenHIM mediator that exports DHIS2 tracker events, transforms orgUnit UIDs to c
 
 ## Overview
 
-This mediator implements the OpenHIM mediator protocol (stdin/stdout JSON) to:
+This mediator implements both the OpenHIM mediator protocol (stdin/stdout JSON)
+and an HTTP adapter for OpenHIM channel routing:
 
 1. **Fetch events** from DHIS2 tracker API with configurable query parameters
 2. **Resolve orgUnit mapping** from CSV file or DHIS2 org unit attribute
@@ -33,8 +34,10 @@ Events  Events      Events
 | `core/transformer.py` | Event transformation (orgUnit, CEC, DataElement, Option) |
 | `core/sync_log.py` | SQLite sync log with deduplication and content hashing |
 | `core/target_client.py` | Target system client with SSRF/TLS security |
-| `adapters/openhim_adapter.py` | OpenHIM mediator protocol (stdin/stdout JSON) |
+| `adapters/openhim_adapter.py` | OpenHIM stdin/stdout adapter and shared execution core |
+| `adapters/http_adapter.py` | HTTP endpoint, request validation, health check, and server |
 | `adapters/openfn_adapter.py` | OpenFn state-based adapter protocol |
+| `http_mediator.py` | Long-running HTTP service entrypoint |
 
 ## Features
 
@@ -46,6 +49,8 @@ Events  Events      Events
 - **Sync Log**: SQLite-based synchronization tracking with deduplication
 - **Duplicate Detection**: 4 modes (prompt, skip, update, force)
 - **OpenHIM Channel Routing**: Route events via OpenHIM channel instead of direct HTTP
+- **HTTP Adapter**: Long-running `POST /event-custom-data-code` endpoint for OpenHIM routing
+- **Health Endpoint**: `GET /health` for Docker and OpenHIM health checks
 - **SSRF Protection**: DNS resolution + private IP blocklist
 - **TLS Verification**: Enabled by default, explicit opt-in for insecure
 - **Log Rotation**: Size-based (10MB) + gzip compression + 30-day retention
@@ -69,9 +74,14 @@ cd event-custom-data-code
 cp .env.example .env
 # Edit .env with your configuration
 
-# Build and run
+# Build and run the HTTP service
 docker compose up -d
 ```
+
+The Compose service runs `http_mediator.py` on the internal Docker network at
+`event-custom-data-code:3000`. It is not published to the host. The daily
+systemd timer calls `run_daily.sh`, which overrides the Compose command with
+`event-orgunit-custom-code.py` for the one-shot export.
 
 ### Direct Installation
 
@@ -83,8 +93,11 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit .env with your configuration
 
-# Run the mediator
-python adapters/openhim_adapter.py
+# Run the one-shot CLI/stdin mediator
+echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-orgunit-custom-code.py
+
+# Run the long-running HTTP service
+HTTP_HOST=0.0.0.0 HTTP_PORT=3000 python3 http_mediator.py
 ```
 
 ## Configuration
@@ -123,6 +136,9 @@ python adapters/openhim_adapter.py
 | `SYNC_LOG_ROTATION_SIZE_MB` | `10` | Log rotation size in MB |
 | `SYNC_LOG_RETENTION_DAYS` | `30` | Log retention in days |
 | `SYNC_DUPLICATE_MODE` | `prompt` | Duplicate mode: prompt/skip/update/force |
+| `HTTP_HOST` | `0.0.0.0` | HTTP adapter bind address |
+| `HTTP_PORT` | `3000` | HTTP adapter port |
+| `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size (1 MiB) |
 | `TARGET_SYSTEM_NAME` | `SIGEC-BUNEC` | Target system name |
 | `TARGET_SYSTEM_CHANNEL` | (empty) | OpenHIM channel for target routing |
 | `SYNC_CONFIRMATION_MODE` | `dhis2_get` | dhis2_get or target_post |
@@ -167,13 +183,68 @@ DEL1,SIGEC_DEL_1
 
 ## Usage
 
-### OpenHIM Mediator
+### OpenHIM Mediator (stdin/stdout)
 
-The mediator reads JSON from stdin and writes JSON to stdout:
+The mediator can still run as a one-shot stdin/stdout process:
 
 ```bash
-echo '{"config": {"mapping_csv_path": "mappings/orgunit_mapping.csv"}}' | python adapters/openhim_adapter.py
+echo '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}' | python3 event-orgunit-custom-code.py
 ```
+
+### OpenHIM Mediator (HTTP)
+
+Start the HTTP service:
+
+```bash
+docker compose --env-file .env up -d
+```
+
+The service listens on `event-custom-data-code:3000` inside `openhim-network`.
+OpenHIM's channel URL pattern is `^/event-custom-data-code$`, and the mediator
+route path is `/`. Direct calls to the container use `POST /` or
+`POST /event-custom-data-code`.
+
+```bash
+curl -sS -X POST http://event-custom-data-code:3000/event-custom-data-code \
+  -H 'Content-Type: application/json' \
+  -d '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}'
+```
+
+Request bodies may be `{}`, `{"config": {...}}`, or a direct object of safe
+override keys. HTTP clients may override only:
+
+- `events_query_params`
+- `event_query_default`
+- `page_size` (`1`–`5000`)
+- `transform_cec`
+- `transform_dataelements`
+- `transform_options`
+- `sync_duplicate_mode` (`skip`, `update`, `force`; `prompt` is rejected)
+
+Credentials, DHIS2/OpenHIM URLs, mapping paths, and the sync database path are
+always server-controlled and cannot be overridden over HTTP. The HTTP adapter
+defaults to `sync_duplicate_mode=skip` because prompt mode would block a request.
+
+Health checks:
+
+```bash
+curl -sS http://event-custom-data-code:3000/health
+# {"status": "ok", "service": "event-custom-data-code"}
+```
+
+HTTP results use these status codes: `200` success, `400` invalid request,
+`404` unknown path, `405` unsupported method, `413` body too large, `422`
+mapping configuration error, `502` upstream DHIS2 error, and `500` internal
+error.
+
+Requests are executed synchronously and serialized inside the HTTP process, so
+a second POST waits for the current export to finish. Set the OpenHIM route and
+client timeouts longer than the expected DHIS2 fetch, or use the daily batch
+(`run_daily.sh`) for large exports.
+
+The HTTP service does not send OpenHIM heartbeats. Registration makes the
+mediator visible in the OpenHIM console, but the console may show it as offline
+until a heartbeat sender is added.
 
 ### OpenFn Job
 
@@ -239,8 +310,10 @@ event-custom-data-code/
 │   ├── sync_log.py        # Sync log management
 │   └── target_client.py   # Target system client
 ├── adapters/
-│   ├── openhim_adapter.py # OpenHIM mediator
+│   ├── openhim_adapter.py # OpenHIM CLI adapter and execution core
+│   ├── http_adapter.py    # HTTP adapter and health endpoint
 │   └── openfn_adapter.py  # OpenFn adapter
+├── http_mediator.py       # Long-running HTTP entrypoint
 ├── mappings/
 │   ├── orgunit_mapping.csv
 │   ├── orgunit_mapping.csv.example
@@ -263,8 +336,10 @@ event-custom-data-code/
 │   ├── test_dhis2_client.py
 │   ├── test_mapping.py
 │   ├── test_transformer.py
-│   └── test_adapters.py
+│   ├── test_adapters.py
+│   └── test_http_adapter.py
 ├── .github/workflows/ci.yml
+├── .dockerignore
 ├── Dockerfile
 ├── docker-compose.yml
 ├── deploy.sh
@@ -283,6 +358,10 @@ event-custom-data-code/
 - Insecure SSL and private IPs require explicit opt-in
 - URL logging sanitizes userinfo component
 - No secrets in logs
+- `.dockerignore` keeps `.env` files and SQLite state out of the Docker build context
+- HTTP clients cannot override credentials, URLs, mapping paths, or the sync DB path
+- The HTTP adapter is exposed only on the internal `openhim-network`; review the OpenHIM channel `allow` roles before production use
+- The HTTP adapter does not currently authenticate requests itself; protect it with OpenHIM channel roles and network isolation
 
 ## License
 

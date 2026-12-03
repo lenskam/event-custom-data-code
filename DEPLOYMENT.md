@@ -2,12 +2,13 @@
 
 ## Overview
 
-This mediator transforms DHIS2 events by replacing `orgUnit` UIDs with custom codes (e.g., `code_bunec`). It supports two deployment modes:
+This mediator transforms DHIS2 events by replacing `orgUnit` UIDs with custom codes (e.g., `code_bunec`). It supports three run modes:
 
-1. **OpenHIM Mediator** - Registered as an OpenHIM mediator via stdin/stdout. Registration makes the mediator visible in the OpenHIM console; HTTP routing requires an HTTP wrapper exposing the declared endpoint.
-2. **openfn Mediator** - Runs as an openfn job via state-in/state-out interface
+1. **OpenHIM HTTP Mediator** - The Docker Compose default. Runs `http_mediator.py` on the internal `openhim-network` and exposes `POST /event-custom-data-code` plus `GET /health` on port `3000`.
+2. **OpenHIM CLI/stdout Mediator** - Runs `event-orgunit-custom-code.py` as a one-shot stdin/stdout process. The daily systemd timer uses this mode via `run_daily.sh`.
+3. **openfn Mediator** - Runs as an openfn job via the state-in/state-out interface.
 
-Both share the same core transformation logic.
+All modes share the same core transformation logic and `execute_mediator()` execution path.
 
 ---
 
@@ -51,6 +52,10 @@ cp .env.example .env
 | `OPENHIM_ADMIN_URL` | OpenHIM admin API URL; use `https://` | `https://openhim:8080` |
 | `OPENHIM_ADMIN_USER` | OpenHIM admin email (not a client ID) | `admin@openhim.org` |
 | `OPENHIM_ADMIN_PASS` | OpenHIM admin password | (required for registration) |
+| `SYNC_DB_PATH` | SQLite sync log path | `/app/state/sync_log.db` in Compose |
+| `HTTP_HOST` | HTTP adapter bind address | `0.0.0.0` |
+| `HTTP_PORT` | HTTP adapter port | `3000` |
+| `HTTP_MAX_BODY_BYTES` | Maximum HTTP request body | `1048576` (1 MiB) |
 
 ---
 
@@ -126,7 +131,7 @@ cp .env.example .env
 
 #### 3. Deploy with Docker Compose
 ```bash
-# Start in background
+# Start the long-running HTTP mediator in the background
 docker compose --env-file .env up -d
 
 # Check status
@@ -137,12 +142,27 @@ docker compose logs -f
 ```
 
 #### 4. Verify Deployment
+The container port `3000` is exposed only on `openhim-network`, not published
+to the host. Check health from inside the container:
+
 ```bash
-# Test mediator endpoint
-curl -X POST http://localhost:8080/event-custom-data-code \
+docker compose exec event-custom-data-code python3 -c "
+import urllib.request
+print(urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=5).read().decode())
+"
+```
+
+After the OpenHIM channel is installed, call it through OpenHIM:
+
+```bash
+curl -k -sS -X POST https://localhost:8080/event-custom-data-code \
   -H "Content-Type: application/json" \
   -d '{"config": {"EVENTS_QUERY_PARAMS": "program=xxx&orgUnit=yyy"}}'
 ```
+
+The mediator executes synchronously and serializes POSTs inside the HTTP
+process. Configure the OpenHIM route timeout and client timeout longer than the
+expected DHIS2 fetch. For very large exports, prefer the daily batch mode.
 
 ---
 
@@ -166,13 +186,27 @@ EVENTS_QUERY_PARAMS=program=xxx&orgUnit=yyy&fields=event,orgUnit,program,program
 ATTRIBUTE_CODE=code_bunec
 EOF
 
-# Build and run
+# Build and run the HTTP service on the OpenHIM network
 docker build -t event-custom-data-code:latest .
+docker network inspect openhim-network >/dev/null 2>&1 || docker network create openhim-network
 docker run -d \
   --name event-custom-data-code \
   --restart unless-stopped \
+  --network openhim-network \
   --env-file .env \
-  event-custom-data-code:latest
+  -e HTTP_HOST=0.0.0.0 \
+  -e HTTP_PORT=3000 \
+  -e SYNC_DB_PATH=/app/state/sync_log.db \
+  -v event-custom-data-code-state:/app/state \
+  event-custom-data-code:latest http_mediator.py
+```
+
+For the one-shot CLI instead:
+
+```bash
+docker run --rm --env-file .env \
+  -v event-custom-data-code-state:/app/state \
+  event-custom-data-code:latest event-orgunit-custom-code.py
 ```
 
 ---
@@ -203,7 +237,8 @@ curl -k -X POST \
 ### Verify Registration
 1. Open OpenHIM Console and go to **Mediators** → Verify `Event OrgUnit Custom Code Mediator` is listed
 2. The default channel is stored in the mediator config. Install it from the mediator page when needed.
-3. HTTP routing only works after the mediator exposes the endpoint declared in `event-orgunit-custom-code-mediator.json` (currently `event-custom-data-code:3000`).
+3. HTTP routing works when the HTTP service is running on `event-custom-data-code:3000` and the channel URL pattern is `^/event-custom-data-code$`.
+4. The mediator does not send OpenHIM heartbeats. Registration makes it visible in the console, but the console may show it as offline until a heartbeat sender is added.
 
 ---
 
@@ -379,10 +414,21 @@ secrets:
 ## Monitoring & Health Checks
 
 ### Health Check Endpoint
-The container includes a health check:
+The Compose healthcheck calls `http://127.0.0.1:3000/health` from inside the
+container. The endpoint returns:
+
+```json
+{"status": "ok", "service": "event-custom-data-code"}
+```
+
 ```bash
 docker compose ps
 # Should show "healthy" status
+
+docker compose exec event-custom-data-code python3 -c "
+import urllib.request
+print(urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=5).read().decode())
+"
 ```
 
 ### Logs
@@ -419,6 +465,9 @@ docker compose logs -f -t
 | `OpenHIM registration fails` | Verify `OPENHIM_ADMIN_*` credentials; use `$OPENHIM_ADMIN_URL/mediators` and do not append `/api` |
 | `curl: (52) Empty reply from server` | Change `OPENHIM_ADMIN_URL` from `http://` to `https://`; OpenHIM's API is normally HTTPS |
 | `401` from `/mediators` or `/authenticate/local` | Use the OpenHIM admin email, not a client ID; verify the password. If Basic auth is disabled, `deploy.sh` falls back to local auth |
+| `connection refused` on `event-custom-data-code:3000` | Confirm `docker compose ps` is healthy and the OpenHIM core is attached to `openhim-network` |
+| `405 Method not allowed` from the mediator | Send `POST`, not `GET`, to `/event-custom-data-code`; `GET /health` is only for health |
+| `422 Mapping configuration error` in an HTTP response | Fix the CSV/DHIS2 mapping configuration; this is not a transport error |
 
 ### Debug Commands
 ```bash
@@ -432,8 +481,20 @@ r = requests.get('https://your-dhis2.org/api/me', auth=('user', 'pass'))
 print(r.status_code, r.json())
 "
 
-# Test mediator directly
+# Test mediator directly (one-shot CLI)
 echo '{"config": {"EVENTS_QUERY_PARAMS": "..."}}' | docker compose exec -T event-custom-data-code python3 event-orgunit-custom-code.py
+
+# Test the HTTP endpoint from inside the container
+docker compose exec event-custom-data-code python3 -c "
+import json, urllib.request
+req = urllib.request.Request(
+    'http://127.0.0.1:3000/event-custom-data-code',
+    data=json.dumps({'config': {'EVENTS_QUERY_PARAMS': 'program=xxx&orgUnit=yyy'}}).encode(),
+    headers={'Content-Type': 'application/json'},
+    method='POST',
+)
+print(urllib.request.urlopen(req, timeout=30).read().decode())
+"
 
 # Check CSV mapping
 docker compose exec event-custom-data-code python3 -c "
