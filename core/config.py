@@ -117,6 +117,9 @@ def read_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
         # Event query parameters - support programStage as repeatable
         'events_query_params': os.getenv('EVENTS_QUERY_PARAMS', ''),
         'event_query_default': os.getenv('EVENT_QUERY_DEFAULT', ''),
+        # Program stages to fetch (comma-separated). If empty, falls back to
+        # programStage in events_query_params / event_query_default.
+        'program_stages': [s.strip() for s in os.getenv('PROGRAM_STAGES', '').split(',') if s.strip()],
         # DHIS2 Credentials - Choose ONE method:
         # Option 1: Personal Access Token (PAT) - RECOMMENDED for automation
         # Option 2: Basic Auth (username/password)

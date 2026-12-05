@@ -38,6 +38,7 @@ BOOL_CONFIG_KEYS = frozenset({
 STRING_CONFIG_KEYS = frozenset({
     'events_query_params',
     'event_query_default',
+    'program_stages',
 })
 ALLOWED_CONFIG_KEYS = frozenset({
     *BOOL_CONFIG_KEYS,
@@ -53,6 +54,7 @@ CONFIG_KEY_ALIASES = {
     'TRANSFORM_DATAELEMENTS': 'transform_dataelements',
     'TRANSFORM_OPTIONS': 'transform_options',
     'SYNC_DUPLICATE_MODE': 'sync_duplicate_mode',
+    'PROGRAM_STAGES': 'program_stages',
 }
 ALLOWED_DUPLICATE_MODES = frozenset({'skip', 'update', 'force'})
 ALLOWED_POST_PATHS = frozenset({'/', '/event-custom-data-code'})
@@ -155,7 +157,16 @@ def build_config_overrides(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         if key in BOOL_CONFIG_KEYS:
             overrides[key] = _coerce_bool(key, value)
         elif key in STRING_CONFIG_KEYS:
-            overrides[key] = _validate_query(value, key)
+            if key == 'program_stages':
+                # Parse comma-separated program stages into a list
+                if isinstance(value, str):
+                    overrides[key] = [s.strip() for s in value.split(',') if s.strip()]
+                elif isinstance(value, list):
+                    overrides[key] = [str(s).strip() for s in value if str(s).strip()]
+                else:
+                    raise RequestValidationError("'program_stages' must be a comma-separated string or a list")
+            else:
+                overrides[key] = _validate_query(value, key)
         elif key == 'page_size':
             overrides[key] = _coerce_page_size(value)
         elif key == 'sync_duplicate_mode':

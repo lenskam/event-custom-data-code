@@ -53,47 +53,74 @@ from core.transformer import transform_events, transform_data_values
 logger = logging.getLogger(__name__)
 
 
-def fetch_events(client: DHIS2Client, query_params: str, page_size: str = '1000') -> List[Dict[str, Any]]:
-    """Fetch events from DHIS2 with given query parameters."""
-    logger.info(f"Fetching events with params")
+def fetch_events(client: DHIS2Client, query_params: str, page_size: str = '1000',
+                 program_stages: list = None) -> List[Dict[str, Any]]:
+    """
+    Fetch events from DHIS2 with given query parameters.
 
-    # Parse query params string into dict
-    params = {}
+    Args:
+        client: DHIS2Client instance
+        query_params: Base query parameters (without programStage)
+        page_size: Page size for the request
+        program_stages: Optional list of programStage IDs. If provided, fetches
+            events for each programStage and combines results. If not provided,
+            uses programStage from query_params (backward compatibility).
+    """
+    # Parse base query params (without programStage)
+    base_params = {}
     if query_params:
         for pair in query_params.split('&'):
             if '=' in pair:
                 k, v = pair.split('=', 1)
-                # programStage can be repeatable: programStage=id1&programStage=id2
-                if k == 'programStage':
-                    params.setdefault('programStage', []).append(v)
-                else:
-                    params[k] = v
-
-    # Flatten programStage list back to string if there are multiple values
-    if 'programStage' in params and isinstance(params['programStage'], list):
-        params['programStage'] = '&programStage='.join(params['programStage'])
+                if k != 'programStage':  # Skip programStage from base params
+                    base_params[k] = v
 
     # Ensure we get the orgUnit field in response
-    if 'fields' not in params:
-        params['fields'] = 'event,orgUnit,program,programStage,dataValues,status,created,lastUpdated'
-    elif 'orgUnit' not in params['fields']:
-        params['fields'] += ',orgUnit'
+    if 'fields' not in base_params:
+        base_params['fields'] = 'event,orgUnit,program,programStage,dataValues,status,created,lastUpdated'
+    elif 'orgUnit' not in base_params['fields']:
+        base_params['fields'] += ',orgUnit'
 
     # DHIS2 ignores paging=false - pageSize controls the number of results
-    params['paging'] = 'false'
-    if 'pageSize' not in params:
-        params['pageSize'] = page_size
+    base_params['paging'] = 'false'
+    base_params['pageSize'] = page_size
 
-    try:
-        result = client.get('tracker/events', params=params)
-        # The tracker API returns "instances"; the classic API returns "events"
-        events = result.get('instances') or result.get('events') or []
-    except Exception as e:
-        logger.error(f"Failed to fetch events: {e}")
-        raise
+    # Determine program stages to fetch
+    stages = program_stages or []
+    if not stages:
+        # Backward compatibility: extract programStage from query_params
+        if query_params:
+            for pair in query_params.split('&'):
+                if '=' in pair:
+                    k, v = pair.split('=', 1)
+                    if k == 'programStage':
+                        stages.append(v)
 
-    logger.info(f"Fetched {len(events)} events")
-    return events
+    if not stages:
+        logger.warning("No programStage specified, fetching without programStage filter")
+        stages = [None]
+
+    all_events = []
+    for stage in stages:
+        params = base_params.copy()
+        if stage:
+            params['programStage'] = stage
+            logger.info(f"Fetching events for programStage={stage}")
+        else:
+            logger.info("Fetching events (no programStage filter)")
+
+        try:
+            result = client.get('tracker/events', params=params)
+            # The tracker API returns "instances"; the classic API returns "events"
+            events = result.get('instances') or result.get('events') or []
+            logger.info(f"Fetched {len(events)} events for programStage={stage}")
+            all_events.extend(events)
+        except Exception as e:
+            logger.error(f"Failed to fetch events for programStage={stage}: {e}")
+            raise
+
+    logger.info(f"Total events fetched across all programStages: {len(all_events)}")
+    return all_events
 
 
 def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict[str, Any]:
@@ -202,7 +229,8 @@ def run_openfn_job(state: Dict[str, Any], configuration: Dict[str, Any]) -> Dict
     if events is None:
         logger.info("No events in state, fetching from DHIS2")
         query_params = config.get('event_query_default') or config.get('events_query_params')
-        events = fetch_events(client, query_params, config.get('page_size', '1000'))
+        program_stages = config.get('program_stages', [])
+        events = fetch_events(client, query_params, config.get('page_size', '1000'), program_stages)
     else:
         logger.info(f"Using {len(events)} events from state")
 
