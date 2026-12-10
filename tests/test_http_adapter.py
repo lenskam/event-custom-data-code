@@ -62,6 +62,10 @@ class TestBuildConfigOverrides:
                 'transform_dataelements': 'true',
                 'transform_options': True,
                 'sync_duplicate_mode': 'update',
+                'validate_input': True,
+                'validate_output': 'false',
+                'validation_strict': True,
+                'validation_rules_path': '/path/to/rules.json',
             }
         })
 
@@ -73,6 +77,10 @@ class TestBuildConfigOverrides:
             'transform_dataelements': True,
             'transform_options': True,
             'sync_duplicate_mode': 'update',
+            'validate_input': True,
+            'validate_output': False,
+            'validation_strict': True,
+            'validation_rules_path': '/path/to/rules.json',
         }
 
     def test_accepts_uppercase_environment_style_keys(self):
@@ -80,12 +88,16 @@ class TestBuildConfigOverrides:
             'EVENTS_QUERY_PARAMS': 'orgUnit=abc',
             'PAGE_SIZE': '250',
             'TRANSFORM_CEC': 'false',
+            'VALIDATE_INPUT': 'true',
+            'VALIDATION_STRICT': 'true',
         })
 
         assert overrides == {
             'events_query_params': 'orgUnit=abc',
             'page_size': '250',
             'transform_cec': False,
+            'validate_input': True,
+            'validation_strict': True,
             'sync_duplicate_mode': 'skip',
         }
 
@@ -258,3 +270,78 @@ class TestExecuteMediatorResult:
 
         assert result['error'] == 'Upstream DHIS2 error'
         assert (exit_code, status) == (1, 502)
+
+
+class TestVersionEndpoint:
+    def test_version_endpoint_returns_info(self, http_server):
+        with patch(
+            'adapters.http_adapter.get_version_info',
+            return_value={
+                'git_sha': 'abc123def456',
+                'build_date': '2026-12-10T00:00:00+00:00',
+                'mapping_hashes': {'orgunit_mapping.csv': 'hash123'},
+            },
+        ):
+            status, body = request(http_server, 'GET', '/version')
+
+        assert status == 200
+        assert body == {
+            'git_sha': 'abc123def456',
+            'build_date': '2026-12-10T00:00:00+00:00',
+            'mapping_hashes': {'orgunit_mapping.csv': 'hash123'},
+        }
+
+    def test_version_endpoint_has_required_keys(self, http_server):
+        status, body = request(http_server, 'GET', '/version')
+
+        assert status == 200
+        assert 'git_sha' in body
+        assert 'build_date' in body
+        assert 'mapping_hashes' in body
+        assert isinstance(body['mapping_hashes'], dict)
+
+
+class TestRunsEndpoint:
+    def test_get_run_returns_404_for_nonexistent(self, http_server, tmp_path):
+        db_path = str(tmp_path / "test.db")
+        with patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': db_path})(),
+        ), patch(
+            'adapters.http_adapter.get_run', return_value=None,
+        ), patch(
+            'adapters.http_adapter.sqlite3',
+        ) as mock_sqlite:
+            mock_conn = mock_sqlite.connect.return_value
+            status, body = request(http_server, 'GET', '/runs/nonexistent-id')
+
+        assert status == 404
+        assert body == {'error': 'Run not found'}
+
+    def test_get_run_returns_run_data_with_parsed_payload(self, http_server, tmp_path):
+        db_path = str(tmp_path / "test.db")
+        run_data = {
+            'id': 'run-123',
+            'status': 'completed',
+            'fetched_count': 100,
+            'transformed_count': 95,
+            'sent_count': 90,
+            'skipped_count': 5,
+            'error_count': 0,
+            'duration_ms': 1500,
+            'result_payload': json.dumps({'fetched': 100, 'transformed': 95}),
+        }
+        with patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': db_path})(),
+        ), patch(
+            'adapters.http_adapter.get_run', return_value=run_data,
+        ), patch(
+            'adapters.http_adapter.sqlite3',
+        ):
+            status, body = request(http_server, 'GET', '/runs/run-123')
+
+        assert status == 200
+        assert body['id'] == 'run-123'
+        assert body['status'] == 'completed'
+        assert body['result_payload'] == {'fetched': 100, 'transformed': 95}

@@ -57,6 +57,27 @@ class SyncLogManager:
                 CREATE INDEX IF NOT EXISTS idx_sync_status
                 ON sync_log(status)
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS runs (
+                    id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    completed_at TIMESTAMP,
+                    fetched_count INTEGER DEFAULT 0,
+                    transformed_count INTEGER DEFAULT 0,
+                    sent_count INTEGER DEFAULT 0,
+                    skipped_count INTEGER DEFAULT 0,
+                    error_count INTEGER DEFAULT 0,
+                    mapping_version TEXT,
+                    duration_ms INTEGER,
+                    result_payload TEXT,
+                    correlation_id TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_runs_status
+                ON runs(status)
+            """)
             conn.commit()
 
     def _check_rotation(self):

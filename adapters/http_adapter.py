@@ -13,13 +13,17 @@ URLs, mapping paths, and the sync database path remain server-controlled.
 import json
 import logging
 import os
+import sqlite3
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 from adapters.openhim_adapter import execute_mediator
-from core.config import load_dotenv
+from core.config import load_dotenv, read_config
+from core.run_model import get_run
+from core.sync_log import create_sync_log_manager
+from core.version import get_version_info
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +38,21 @@ BOOL_CONFIG_KEYS = frozenset({
     'transform_cec',
     'transform_dataelements',
     'transform_options',
+    'validate_input',
+    'validate_output',
+    'validation_strict',
 })
 STRING_CONFIG_KEYS = frozenset({
     'events_query_params',
     'event_query_default',
     'program_stages',
+    'validation_rules_path',
+    'mapping_db_url',
+    'mapping_db_query_orgunit',
+    'mapping_db_query_dataelement',
+    'mapping_db_query_option',
+    'mapping_db_uid_col',
+    'mapping_db_code_col',
 })
 ALLOWED_CONFIG_KEYS = frozenset({
     *BOOL_CONFIG_KEYS,
@@ -55,6 +69,16 @@ CONFIG_KEY_ALIASES = {
     'TRANSFORM_OPTIONS': 'transform_options',
     'SYNC_DUPLICATE_MODE': 'sync_duplicate_mode',
     'PROGRAM_STAGES': 'program_stages',
+    'VALIDATE_INPUT': 'validate_input',
+    'VALIDATE_OUTPUT': 'validate_output',
+    'VALIDATION_STRICT': 'validation_strict',
+    'VALIDATION_RULES_PATH': 'validation_rules_path',
+    'MAPPING_DB_URL': 'mapping_db_url',
+    'MAPPING_DB_QUERY_ORGUNIT': 'mapping_db_query_orgunit',
+    'MAPPING_DB_QUERY_DATAELEMENT': 'mapping_db_query_dataelement',
+    'MAPPING_DB_QUERY_OPTION': 'mapping_db_query_option',
+    'MAPPING_DB_UID_COL': 'mapping_db_uid_col',
+    'MAPPING_DB_CODE_COL': 'mapping_db_code_col',
 }
 ALLOWED_DUPLICATE_MODES = frozenset({'skip', 'update', 'force'})
 ALLOWED_POST_PATHS = frozenset({'/', '/event-custom-data-code'})
@@ -204,6 +228,10 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
                 'status': 'ok',
                 'service': 'event-custom-data-code',
             })
+        elif path == '/version':
+            self._send_json(200, get_version_info())
+        elif path.startswith('/runs/'):
+            self._handle_get_run(path)
         else:
             self._send_json(404, {'error': 'Not found'})
 
@@ -241,6 +269,33 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         self._method_not_allowed()
+
+    def _handle_get_run(self, path: str) -> None:
+        run_id = path[len('/runs/'):]
+        if not run_id or '/' in run_id:
+            self._send_json(404, {'error': 'Not found'})
+            return
+
+        load_dotenv()
+        config = read_config({})
+        manager = create_sync_log_manager(config)
+        conn = sqlite3.connect(manager.db_path)
+        try:
+            run = get_run(conn, run_id)
+        finally:
+            conn.close()
+
+        if run is None:
+            self._send_json(404, {'error': 'Run not found'})
+            return
+
+        if run.get('result_payload'):
+            try:
+                run['result_payload'] = json.loads(run['result_payload'])
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        self._send_json(200, run)
 
     def _method_not_allowed(self) -> None:
         self._send_json(
