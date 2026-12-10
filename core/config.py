@@ -126,6 +126,7 @@ def read_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
         'dhis2_user': os.getenv('DHIS2_USER', ''),
         'dhis2_pass': os.getenv('DHIS2_PASS', ''),
         'dhis2_pat': os.getenv('DHIS2_PAT', ''),  # Personal Access Token (Bearer)
+        'dhis2_timeout': int(os.getenv('DHIS2_TIMEOUT', '120')),
         # CSV mapping options
         'mapping_csv_path': os.getenv('MAPPING_CSV_PATH', ''),
         'mapping_csv_delimiter': os.getenv('MAPPING_CSV_DELIMITER', ','),

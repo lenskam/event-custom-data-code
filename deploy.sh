@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy.sh - Deploy event-custom-data-code mediator to production server
-# Usage: ./deploy.sh [--register] [--server user@host] [--path /remote/path] [--ssh-key /path/to/key] [--ssh-port PORT] [--ssh-password] [--env-file /path/to/.env]
+# Usage: ./deploy.sh [--register] [--server user@host] [--path /remote/path] [--ssh-key /path/to/key] [--ssh-port PORT] [--ssh-password] [--env-file /path/to/.env] [--skip-systemd] [--save-image]
 #
 # Options:
 #   --register          Register mediator with OpenHIM after deployment
@@ -11,6 +11,8 @@
 #   --ssh-password      Prompt for an SSH password (requires sshpass)
 #   --env-file          Local .env file to copy to remote (default: .env in current dir)
 #   --openfn            Also deploy openfn mediator configuration
+#   --skip-systemd      Skip installing, enabling, and verifying the remote systemd timer
+#   --save-image        Build locally, save as tar, load on remote (avoids remote Docker Hub pull)
 #   --help              Show this help message
 #
 # Password authentication:
@@ -57,6 +59,8 @@ ASK_SSH_PASSWORD=false
 SSH_PASSWORD_MODE=false
 ENV_FILE="$MEDIATOR_DIR/.env"
 DEPLOY_OPENFN=false
+SKIP_SYSTEMD=false
+SAVE_IMAGE=false
 
 # Colors for output
 RED='\033[0;31m'
@@ -148,6 +152,14 @@ while [[ $# -gt 0 ]]; do
             DEPLOY_OPENFN=true
             shift
             ;;
+        --skip-systemd)
+            SKIP_SYSTEMD=true
+            shift
+            ;;
+        --save-image)
+            SAVE_IMAGE=true
+            shift
+            ;;
         --help)
             echo "Usage: $0 [OPTIONS]"
             echo ""
@@ -160,6 +172,8 @@ while [[ $# -gt 0 ]]; do
             echo "  --ssh-password      Prompt for SSH password (do not append it; SSHPASS can be exported)"
             echo "  --env-file PATH     Local .env file to copy (default: .env)"
             echo "  --openfn            Also deploy openfn mediator configuration"
+            echo "  --skip-systemd      Skip installing, enabling, and verifying the remote systemd timer"
+            echo "  --save-image        Build locally, save as tar, load on remote (avoids remote Docker Hub pull)"
             echo "  --help              Show this help message"
             exit 0
             ;;
@@ -327,26 +341,50 @@ if [[ -n "$REMOTE_SERVER" ]]; then
         exit 1
     fi
 
-    # Build and start on remote
-    log_info "Building and starting on remote..."
-    "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose build && docker compose up -d"
+    if [[ "$SAVE_IMAGE" == true ]]; then
+        # Build locally, save as tar, copy to remote, load there
+        log_info "Building image locally..."
+        docker build -t event-custom-data-code:latest "$MEDIATOR_DIR"
+
+        log_info "Saving image to tar..."
+        docker save event-custom-data-code:latest -o /tmp/event-custom-data-code.tar
+
+        log_info "Copying image tar to remote..."
+        rsync -avz -e "$RSYNC_RSH" /tmp/event-custom-data-code.tar "$REMOTE_SERVER:$REMOTE_PATH/event-custom-data-code.tar"
+
+        log_info "Loading image on remote..."
+        "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker load -i event-custom-data-code.tar && rm event-custom-data-code.tar"
+
+        log_info "Starting containers on remote..."
+        "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose up -d"
+    else
+        # Build and start on remote (original behavior)
+        log_info "Building and starting on remote..."
+        "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose build && docker compose up -d"
+    fi
 
     if [[ $? -eq 0 ]]; then
         log_success "Remote deployment complete"
 
-        # Install and enable the systemd timer (requires sudo on the remote host)
-        log_info "Installing and enabling systemd timer..."
-        if ! "${SSH_CMD[@]}" -t "$REMOTE_SERVER" "sudo install -m 0644 '$REMOTE_PATH/systemd/event-orgunit-custom-code.service' /etc/systemd/system/ && sudo install -m 0644 '$REMOTE_PATH/systemd/event-orgunit-custom-code.timer' /etc/systemd/system/ && sudo sed -i \"s|/opt/openhim-mediators/event-custom-data-code|$REMOTE_PATH|g\" /etc/systemd/system/event-orgunit-custom-code.service && sudo systemctl daemon-reload && sudo systemctl enable --now event-orgunit-custom-code.timer"; then
-            log_error "Failed to install/enable the systemd timer (remote sudo is required)"
-            exit 1
+        if [[ "$SKIP_SYSTEMD" == false ]]; then
+            # Install and enable the systemd timer (requires sudo on the remote host)
+            log_info "Installing and enabling systemd timer..."
+            if ! "${SSH_CMD[@]}" -t "$REMOTE_SERVER" "sudo install -m 0644 '$REMOTE_PATH/systemd/event-orgunit-custom-code.service' /etc/systemd/system/ && sudo install -m 0644 '$REMOTE_PATH/systemd/event-orgunit-custom-code.timer' /etc/systemd/system/ && sudo sed -i \"s|/opt/openhim-mediators/event-custom-data-code|$REMOTE_PATH|g\" /etc/systemd/system/event-orgunit-custom-code.service && sudo systemctl daemon-reload && sudo systemctl enable --now event-orgunit-custom-code.timer"; then
+                log_error "Failed to install/enable the systemd timer (remote sudo is required)"
+                exit 1
+            fi
+        else
+            log_info "Skipping systemd timer installation (--skip-systemd)"
         fi
 
         # Verify container is running and timer is active
         log_info "Verifying container status..."
         "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose ps"
 
-        log_info "Verifying timer status..."
-        "${SSH_CMD[@]}" "$REMOTE_SERVER" "systemctl status event-orgunit-custom-code.timer"
+        if [[ "$SKIP_SYSTEMD" == false ]]; then
+            log_info "Verifying timer status..."
+            "${SSH_CMD[@]}" "$REMOTE_SERVER" "systemctl status event-orgunit-custom-code.timer"
+        fi
     else
         log_error "Remote deployment failed"
         exit 1

@@ -78,7 +78,7 @@ show_spinner() {
         done
         printf "\r\033[K"  # Clear line
     else
-        wait $pid
+        wait $pid || true
     fi
 }
 
@@ -304,8 +304,8 @@ for STAGE in "${PROGRAM_STAGES[@]}"; do
     MEDIATOR_PID=$!
 
     show_spinner $MEDIATOR_PID "Fetching and transforming events for programStage=$STAGE"
-    wait $MEDIATOR_PID
-    EXIT_CODE=$?
+    EXIT_CODE=0
+    wait $MEDIATOR_PID || EXIT_CODE=$?
 
     # Read output
     OUTPUT=$(cat "$OUTPUT_FILE")
@@ -388,8 +388,8 @@ if [[ ${#PROGRAM_STAGES[@]} -eq 0 ]]; then
     MEDIATOR_PID=$!
 
     show_spinner $MEDIATOR_PID "Fetching and transforming events"
-    wait $MEDIATOR_PID
-    EXIT_CODE=$?
+    EXIT_CODE=0
+    wait $MEDIATOR_PID || EXIT_CODE=$?
 
     OUTPUT=$(cat "$OUTPUT_FILE")
     rm -f "$OUTPUT_FILE"

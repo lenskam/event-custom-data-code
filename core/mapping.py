@@ -10,6 +10,7 @@ import os
 from typing import Dict, Any, Optional, Tuple
 
 from .dhis2_client import DHIS2Client
+from .db_mapping import resolve_db_mapping, DBMappingError
 
 logger = logging.getLogger(__name__)
 
@@ -169,16 +170,17 @@ def resolve_attribute_map(client: DHIS2Client, config: Dict[str, Any]) -> Tuple[
     """
     Resolve the orgUnit UID -> custom code mapping from the configured source.
 
-    If MAPPING_CSV_PATH is configured, the CSV file is the ONLY source: no
-    DHIS2 organisationUnits request is made. Otherwise the mapping is fetched
-    from the DHIS2 org unit attribute.
+    Priority order:
+    1. CSV (MAPPING_CSV_PATH) - authoritative, no fallback
+    2. Database (MAPPING_DB_URL + MAPPING_DB_QUERY_ORGUNIT)
+    3. DHIS2 org unit attribute (ATTRIBUTE_CODE / ATTRIBUTE_ID)
 
     Args:
-        client: DHIS2Client instance (only used for the DHIS2 fallback)
+        client: DHIS2Client instance (used for DHIS2 fallback)
         config: Configuration dictionary
 
     Returns:
-        Tuple of (attr_map, source) where source is 'csv' or 'dhis2'
+        Tuple of (attr_map, source) where source is 'csv', 'db', or 'dhis2'
 
     Raises:
         MappingConfigurationError: If a configured CSV cannot be used.
@@ -186,15 +188,21 @@ def resolve_attribute_map(client: DHIS2Client, config: Dict[str, Any]) -> Tuple[
     csv_path = (config.get('mapping_csv_path') or '').strip()
 
     if csv_path:
-        # Configured CSV is authoritative - never fall back to DHIS2.
+        # Configured CSV is authoritative - never fall back to DB or DHIS2.
         attr_map = load_csv_mapping(config)
         logger.info(
             f"Using CSV mapping ({csv_path}) for orgUnit -> custom code "
-            "transformation - skipping DHIS2 org unit lookup"
+            "transformation - skipping DB and DHIS2 org unit lookup"
         )
         return attr_map, 'csv'
 
-    logger.info("No CSV mapping configured, fetching org unit attributes from DHIS2")
+    # Try DB mapping
+    db_map, db_source = resolve_db_mapping(config, 'orgunit')
+    if db_map:
+        logger.info(f"Using DB mapping for orgUnit -> custom code transformation")
+        return db_map, 'db'
+
+    logger.info("No CSV or DB mapping configured, fetching org unit attributes from DHIS2")
     attr_map = fetch_orgunit_attribute_map(
         client,
         config['attribute_code'],
@@ -577,14 +585,15 @@ def resolve_dataelement_map(config: Dict[str, Any]) -> Tuple[Dict[str, str], str
     """
     Resolve the DHIS2 data element ID -> SIGEC ID mapping from the configured source.
 
-    If DATAELEMENT_MAPPING_CSV_PATH is configured, the CSV is the source.
-    Otherwise returns an empty map with source 'none'.
+    Priority order:
+    1. CSV (DATAELEMENT_MAPPING_CSV_PATH) - authoritative, no fallback
+    2. Database (MAPPING_DB_URL + MAPPING_DB_QUERY_DATAELEMENT)
 
     Args:
         config: Configuration dictionary
 
     Returns:
-        Tuple of (dataelement_map, source) where source is 'csv' or 'none'
+        Tuple of (dataelement_map, source) where source is 'csv', 'db', or 'none'
     """
     csv_path = (config.get('dataelement_mapping_csv_path') or '').strip()
 
@@ -596,7 +605,13 @@ def resolve_dataelement_map(config: Dict[str, Any]) -> Tuple[Dict[str, str], str
         )
         return attr_map, 'csv'
 
-    logger.info("No DataElement mapping CSV configured, skipping DataElement transformation")
+    # Try DB mapping
+    db_map, db_source = resolve_db_mapping(config, 'dataelement')
+    if db_map:
+        logger.info(f"Using DB mapping for DataElement -> SIGEC transformation")
+        return db_map, 'db'
+
+    logger.info("No DataElement mapping CSV or DB configured, skipping DataElement transformation")
     return {}, 'none'
 
 
@@ -604,14 +619,15 @@ def resolve_option_map(config: Dict[str, Any]) -> Tuple[Dict[str, str], str]:
     """
     Resolve the DHIS2 option code -> SIGEC option code mapping from the configured source.
 
-    If OPTION_MAPPING_CSV_PATH is configured, the CSV is the source.
-    Otherwise returns an empty map with source 'none'.
+    Priority order:
+    1. CSV (OPTION_MAPPING_CSV_PATH) - authoritative, no fallback
+    2. Database (MAPPING_DB_URL + MAPPING_DB_QUERY_OPTION)
 
     Args:
         config: Configuration dictionary
 
     Returns:
-        Tuple of (option_map, source) where source is 'csv' or 'none'
+        Tuple of (option_map, source) where source is 'csv', 'db', or 'none'
     """
     csv_path = (config.get('option_mapping_csv_path') or '').strip()
 
@@ -623,5 +639,11 @@ def resolve_option_map(config: Dict[str, Any]) -> Tuple[Dict[str, str], str]:
         )
         return attr_map, 'csv'
 
-    logger.info("No Option mapping CSV configured, skipping Option transformation")
+    # Try DB mapping
+    db_map, db_source = resolve_db_mapping(config, 'option')
+    if db_map:
+        logger.info(f"Using DB mapping for Option -> SIGEC transformation")
+        return db_map, 'db'
+
+    logger.info("No Option mapping CSV or DB configured, skipping Option transformation")
     return {}, 'none'

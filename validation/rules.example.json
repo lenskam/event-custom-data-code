@@ -1,0 +1,82 @@
+{
+  "schema": {
+    "required_fields": ["event", "orgUnit", "program", "programStage", "occurredAt", "status"]
+  },
+  "quality": {
+    "de_anc_visits": {
+      "type": "number",
+      "min": 0,
+      "max": 20
+    },
+    "de_delivery_type": {
+      "type": "string",
+      "enum": ["vaginal", "c-section", "assisted"]
+    },
+    "de_pregnant": {
+      "type": "string",
+      "enum": ["yes", "no"]
+    },
+    "de_gestational_age": {
+      "type": "number",
+      "min": 0,
+      "max": 45
+    },
+    "de_birth_weight": {
+      "type": "number",
+      "min": 500,
+      "max": 6000
+    },
+    "de_apgar_1min": {
+      "type": "number",
+      "min": 0,
+      "max": 10
+    },
+    "de_apgar_5min": {
+      "type": "number",
+      "min": 0,
+      "max": 10
+    },
+    "de_date": {
+      "type": "date",
+      "format": "YYYY-MM-DD"
+    },
+    "de_datetime": {
+      "type": "date",
+      "format": "YYYY-MM-DDTHH:mm:ss.SSS"
+    }
+  },
+  "cross_field": [
+    {
+      "if": {
+        "dataElement": "de_pregnant",
+        "value": "yes"
+      },
+      "then": {
+        "dataElement": "de_gestational_age",
+        "required": true
+      }
+    },
+    {
+      "if": {
+        "dataElement": "de_delivery_type",
+        "value": "c-section"
+      },
+      "then": {
+        "dataElement": "de_c_section_indication",
+        "required": true
+      }
+    },
+    {
+      "if": {
+        "dataElement": "de_apgar_1min",
+        "value": "0"
+      },
+      "then": {
+        "dataElement": "de_resuscitation",
+        "required": true
+      }
+    }
+  ],
+  "custom": [],
+  "strict": false
+}

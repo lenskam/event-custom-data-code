@@ -101,7 +101,7 @@ def execute_mediator(
         deliver = config.get('deliver', delivery_mode == 'mediator')
 
         # Initialize DHIS2 client from config (supports Basic Auth, PAT, or OpenHIM-passed creds)
-        client = DHIS2Client.from_config(config)
+        client = DHIS2Client.from_config(config, timeout=config.get('dhis2_timeout', 120))
 
         # Resolve the org unit mapping. When MAPPING_CSV_PATH is configured the
         # CSV is the only source - DHIS2 organisationUnits is never queried.

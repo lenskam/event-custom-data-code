@@ -1,4 +1,4 @@
-# Event OrgUnit Custom Code Mediator
+# Event Custom Data Code Mediator
 
 OpenHIM mediator that exports DHIS2 tracker events, transforms orgUnit UIDs to custom code values (e.g., code_bunec), attaches CEC attribute values, transforms DataElement IDs and Option codes, and routes transformed events to SIGEC BUNEC via OpenHIM channel routing.
 
@@ -8,12 +8,14 @@ This mediator implements both the OpenHIM mediator protocol (stdin/stdout JSON)
 and an HTTP adapter for OpenHIM channel routing:
 
 1. **Fetch events** from DHIS2 tracker API with configurable query parameters
-2. **Resolve orgUnit mapping** from CSV file or DHIS2 org unit attribute
+2. **Resolve orgUnit mapping** from CSV file, database, or DHIS2 org unit attribute
 3. **Transform events** by replacing orgUnit UIDs with custom codes
 4. **Attach CEC values** from DHIS2 org unit attributes to events
-5. **Transform DataElement IDs** and **Option codes** in event dataValues via CSV mappings
-6. **Track synchronization state** with SQLite sync log and deduplication
-7. **Route events** to SIGEC BUNEC via OpenHIM channel routing
+5. **Transform DataElement IDs** and **Option codes** in event dataValues via CSV/DB mappings
+6. **Validate events** against CRVS business rules (Bloquant/Avertissement per form)
+7. **Track synchronization state** with SQLite sync log and deduplication
+8. **Route events** to SIGEC BUNEC via OpenHIM channel routing
+9. **Import custom attributes** to DHIS2 metadata (OrgUnits, DataElements, Options)
 
 ## Architecture
 
@@ -30,10 +32,14 @@ Events  Events      Events
 |-----------|---------------|
 | `core/config.py` | Environment configuration with validation |
 | `core/dhis2_client.py` | DHIS2 API client (Basic Auth, PAT Bearer) |
-| `core/mapping.py` | CSV and DHIS2 attribute mapping resolution |
+| `core/mapping.py` | CSV, DB, and DHIS2 attribute mapping resolution |
 | `core/transformer.py` | Event transformation (orgUnit, CEC, DataElement, Option) |
 | `core/sync_log.py` | SQLite sync log with deduplication and content hashing |
 | `core/target_client.py` | Target system client with SSRF/TLS security |
+| `core/validation.py` | Validation framework (schema, quality, cross-field, custom) |
+| `core/db_mapping.py` | Database mapping resolver (PostgreSQL, MySQL, SQLite) |
+| `core/attribute_import.py` | DHIS2 attribute import (OrgUnits, DataElements, Options) |
+| `core/rule_parser.py` | CRVS rule parser from Excel (Bloquant/Avertissement) |
 | `adapters/openhim_adapter.py` | OpenHIM stdin/stdout adapter and shared execution core |
 | `adapters/http_adapter.py` | HTTP endpoint, request validation, health check, and server |
 | `adapters/openfn_adapter.py` | OpenFn state-based adapter protocol |
@@ -42,10 +48,13 @@ Events  Events      Events
 ## Features
 
 - **DHIS2 Integration**: Basic Auth or Personal Access Token (PAT) authentication
-- **OrgUnit Mapping**: CSV file (authoritative) or DHIS2 org unit attribute lookup
+- **OrgUnit Mapping**: CSV file (authoritative), Database, or DHIS2 org unit attribute lookup
 - **CEC Attachment**: Attach CEC attribute values from DHIS2 to events
 - **DataElement Transformation**: Replace DHIS2 data element IDs with SIGEC IDs
 - **Option Code Transformation**: Replace DHIS2 option codes with SIGEC option codes
+- **Validation Rules Engine**: CRVS business rules from Excel (Bloquant/Avertissement per Naissance/Décès form)
+- **Database Mapping**: PostgreSQL, MySQL, SQLite support via SQLAlchemy
+- **DHIS2 Attribute Import**: Import custom attributes to OrgUnits, DataElements, Options
 - **Sync Log**: SQLite-based synchronization tracking with deduplication
 - **Duplicate Detection**: 4 modes (prompt, skip, update, force)
 - **OpenHIM Channel Routing**: Route events via OpenHIM channel instead of direct HTTP
@@ -150,6 +159,50 @@ HTTP_HOST=0.0.0.0 HTTP_PORT=3005 python3 http_mediator.py
 | `TARGET_SYSTEM_ALLOW_INSECURE_SSL` | `false` | Allow insecure SSL (opt-in) |
 | `TARGET_SYSTEM_ALLOW_PRIVATE_IPS` | `false` | Allow private IPs (opt-in) |
 
+### Validation Configuration (Phase 7)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VALIDATE_INPUT` | `false` | Enable input validation on raw DHIS2 events (before transformation) |
+| `VALIDATE_OUTPUT` | `false` | Enable output validation on transformed events (after transformation) |
+| `VALIDATION_STRICT` | `false` | Strict mode: fail the mediator run if validation errors are found |
+| `VALIDATION_RULES_PATH` | (empty) | Path to JSON file with validation rules (optional) |
+
+### Database Mapping Configuration (Phase 8)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MAPPING_DB_URL` | (empty) | Database connection URL (SQLAlchemy format) |
+| `MAPPING_DB_QUERY_ORGUNIT` | (empty) | SQL query for OrgUnit mapping |
+| `MAPPING_DB_QUERY_DATAELEMENT` | (empty) | SQL query for DataElement mapping |
+| `MAPPING_DB_QUERY_OPTION` | (empty) | SQL query for Option mapping |
+| `MAPPING_DB_UID_COL` | `uid` | Column name for UID in query results |
+| `MAPPING_DB_CODE_COL` | `code` | Column name for code in query results |
+
+### DHIS2 Attribute Import (Phase 9)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ATTRIBUTE_IMPORT_TYPE` | `orgunit` | Metadata type: orgunit (mandatory), dataelement, option |
+| `ATTRIBUTE_IMPORT_ATTRIBUTE` | `code_bunec` | Attribute code to update (must exist in DHIS2) |
+| `ATTRIBUTE_IMPORT_SOURCE` | `csv` | Value source: csv or db |
+| `ATTRIBUTE_IMPORT_CSV_PATH` | (empty) | CSV file path (if source=csv) |
+| `ATTRIBUTE_IMPORT_CSV_DELIMITER` | `,` | CSV delimiter |
+| `ATTRIBUTE_IMPORT_UID_COL` | `orgunit_uid` | UID column name |
+| `ATTRIBUTE_IMPORT_VALUE_COL` | `custom_code` | Value column name |
+| `ATTRIBUTE_IMPORT_DB_URL` | (empty) | Database URL (if source=db) |
+| `ATTRIBUTE_IMPORT_DB_QUERY` | (empty) | Database query |
+| `ATTRIBUTE_IMPORT_BATCH_SIZE` | `50` | Batch size for imports |
+| `ATTRIBUTE_IMPORT_DRY_RUN` | `true` | Dry run mode (no actual updates) |
+
+### HTTP Adapter (OpenHIM channel routing)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HTTP_HOST` | `0.0.0.0` | HTTP adapter bind address |
+| `HTTP_PORT` | `3005` | HTTP adapter port |
+| `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size (1 MiB) |
+
 ### CSV Mapping Files
 
 All mapping files live in the `mappings/` directory.
@@ -180,6 +233,59 @@ dhis2_option_code,sigec_option_code
 ANC1,SIGEC_ANC_1
 DEL1,SIGEC_DEL_1
 ```
+
+## Validation Rules Engine
+
+The mediator includes a comprehensive validation engine that parses CRVS business rules
+from Excel files. Rules are organized by form type (Naissance, Décès) and severity
+(Bloquant = blocking, Avertissement = warning).
+
+### Rule Sources
+
+- **Validation Rules**: `mappings/src/20260902_Règles de Validation des Données CRVS (1).xlsx`
+- **DataElement Mappings**: `mappings/src/synthese_validation_naissances_final.xlsx`, `mappings/src/synthese_validation_deces_final.xlsx`
+- **Option Conversions**: Same synthesis files (Conversions sheets)
+
+### Supported Condition Types
+
+- **Comparisons**: `DateNaissance > today`, `DateNaissance < 1900-01-01`
+- **Cross-field**: `DateDeclaration < DateNaissance`
+- **Arithmetic**: `(DateDeclaration - DateNaissance) > 30 jours`
+- **Enums**: `Sexe NOT IN (Masculin,Féminin)`
+- **Null checks**: `Nom == "" ou null`, `IS NULL OR trim() = ''`
+- **Regex**: `!regex(^[0-9]+/[0-9]{2,4}$)`
+- **Complex OR**: `field IS NULL OR trim() = '' OR field NOT IN (...)`
+- **Field presence**: `Présence du champ`
+- **Referentiel tables**: `field NOT IN Referentiel`
+- **AND combinations**: `A AND B AND C`
+
+### Form Detection
+
+Forms are automatically detected from:
+1. Program stage UID (e.g., `k0wtavEb314` → Naissance)
+2. Data element UIDs present in event
+
+### Rule Severities
+
+- **Bloquant** (Blocking): Hard validation failure, event rejected in strict mode
+- **Avertissement** (Warning): Soft validation, logged but doesn't block
+
+### Generate CSV Mappings from Excel
+
+```bash
+python -c "
+from core.rule_parser import generate_csv_mappings
+generate_csv_mappings(
+    naissance_excel='mappings/src/synthese_validation_naissances_final.xlsx',
+    deces_excel='mappings/src/synthese_validation_deces_final.xlsx',
+    output_dir='mappings/'
+)
+"
+```
+
+This generates:
+- `mappings/dataelement_mapping.csv` (DHIS2 UID → SIGEC column)
+- `mappings/option_mapping.csv` (DHIS2 option value → SIGEC code)
 
 ## Usage
 
@@ -220,6 +326,16 @@ override keys. HTTP clients may override only:
 - `transform_dataelements`
 - `transform_options`
 - `sync_duplicate_mode` (`skip`, `update`, `force`; `prompt` is rejected)
+- `validate_input`
+- `validate_output`
+- `validation_strict`
+- `validation_rules_path`
+- `mapping_db_url`
+- `mapping_db_query_orgunit`
+- `mapping_db_query_dataelement`
+- `mapping_db_query_option`
+- `mapping_db_uid_col`
+- `mapping_db_code_col`
 
 Credentials, DHIS2/OpenHIM URLs, mapping paths, and the sync database path are
 always server-controlled and cannot be overridden over HTTP. The HTTP adapter
@@ -271,6 +387,39 @@ sudo systemctl enable event-orgunit-custom-code.timer
 sudo systemctl start event-orgunit-custom-code.timer
 ```
 
+### DHIS2 Attribute Import (CLI)
+
+```bash
+# Dry run (safe test)
+python -m core.attribute_import \
+  --type orgunit \
+  --csv mappings/attributes.csv \
+  --attribute code_bunec \
+  --source csv \
+  --dry-run
+
+# Actual import (requires DHIS2 write permissions)
+python -m core.attribute_import \
+  --type orgunit \
+  --csv mappings/attributes.csv \
+  --attribute code_bunec \
+  --source csv
+
+# DataElements
+python -m core.attribute_import \
+  --type dataelement \
+  --csv mappings/de_attrs.csv \
+  --attribute sigec_id \
+  --source csv
+
+# Options
+python -m core.attribute_import \
+  --type option \
+  --csv mappings/opt_attrs.csv \
+  --attribute sigec_code \
+  --source csv
+```
+
 ## Testing
 
 ```bash
@@ -282,6 +431,13 @@ python -m pytest tests/ -v
 
 # Run with coverage
 python -m pytest tests/ --cov=core --cov=adapters
+
+# Run specific test modules
+python -m pytest tests/test_validation.py -v
+python -m pytest tests/test_db_mapping.py -v
+python -m pytest tests/test_attribute_import.py -v
+python -m pytest tests/test_rule_parser.py -v
+python -m pytest tests/test_e2e_validation_mapping.py -v
 ```
 
 ## CI/CD
@@ -308,7 +464,11 @@ event-custom-data-code/
 │   ├── mapping.py         # Mapping resolution
 │   ├── transformer.py     # Event transformation
 │   ├── sync_log.py        # Sync log management
-│   └── target_client.py   # Target system client
+│   ├── target_client.py   # Target system client
+│   ├── validation.py      # Validation framework
+│   ├── db_mapping.py      # Database mapping resolver
+│   ├── attribute_import.py # DHIS2 attribute import
+│   └── rule_parser.py     # CRVS rule parser from Excel
 ├── adapters/
 │   ├── openhim_adapter.py # OpenHIM CLI adapter and execution core
 │   ├── http_adapter.py    # HTTP adapter and health endpoint
@@ -321,6 +481,10 @@ event-custom-data-code/
 │   ├── dataelement_mapping.csv.example
 │   ├── option_mapping.csv
 │   └── option_mapping.csv.example
+├── mappings/src/
+│   ├── 20260902_Règles de Validation des Données CRVS (1).xlsx
+│   ├── synthese_validation_naissances_final.xlsx
+│   └── synthese_validation_deces_final.xlsx
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md
@@ -336,6 +500,11 @@ event-custom-data-code/
 │   ├── test_dhis2_client.py
 │   ├── test_mapping.py
 │   ├── test_transformer.py
+│   ├── test_validation.py
+│   ├── test_db_mapping.py
+│   ├── test_attribute_import.py
+│   ├── test_rule_parser.py
+│   ├── test_e2e_validation_mapping.py
 │   ├── test_adapters.py
 │   └── test_http_adapter.py
 ├── .github/workflows/ci.yml

@@ -105,3 +105,65 @@ class DHIS2Client:
         response = self.session.get(url, params=params, timeout=self.timeout)
         response.raise_for_status()
         return response.json()
+
+    def put(self, endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        PUT request to DHIS2 API (full object update).
+
+        Args:
+            endpoint: API endpoint (e.g., 'organisationUnits')
+            payload: Full object payload
+
+        Returns:
+            JSON response as dictionary
+
+        Raises:
+            requests.HTTPError: If request fails
+        """
+        url = urljoin(self.base_url + '/', endpoint.lstrip('/'))
+        logger.info(f"PUT {url}")
+        response = self.session.put(url, json=payload, timeout=self.timeout)
+        response.raise_for_status()
+        return response.json()
+
+    def put_metadata(self, endpoint: str, uid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        PUT request to update a specific metadata object.
+
+        Args:
+            endpoint: API endpoint (e.g., 'organisationUnits')
+            uid: Object identifier (id or code)
+            payload: Full object payload including identifier
+
+        Returns:
+            JSON response as dictionary
+
+        Raises:
+            requests.HTTPError: If request fails
+        """
+        url = urljoin(self.base_url + '/', f"{endpoint.lstrip('/')}/{uid}")
+        logger.info(f"PUT {url}")
+        response = self.session.put(url, json=payload, timeout=self.timeout)
+        response.raise_for_status()
+        return response.json()
+
+    def patch(self, endpoint: str, uid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        PATCH request for partial metadata update.
+
+        Args:
+            endpoint: API endpoint (e.g., 'organisationUnits')
+            uid: Object identifier
+            payload: Partial payload
+
+        Returns:
+            JSON response as dictionary
+
+        Raises:
+            requests.HTTPError: If request fails
+        """
+        url = urljoin(self.base_url + '/', f"{endpoint.lstrip('/')}/{uid}")
+        logger.info(f"PATCH {url}")
+        response = self.session.patch(url, json=payload, timeout=self.timeout)
+        response.raise_for_status()
+        return response.json()
