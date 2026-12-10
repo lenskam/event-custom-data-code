@@ -252,7 +252,7 @@ fi
 
 log_info "=== Building Docker image locally ==="
 cd "$MEDIATOR_DIR"
-docker build -t event-custom-data-code:latest .
+docker build --no-cache -t event-custom-data-code:latest .
 
 if [[ $? -ne 0 ]]; then
     log_error "Docker build failed"
@@ -342,10 +342,7 @@ if [[ -n "$REMOTE_SERVER" ]]; then
     fi
 
     if [[ "$SAVE_IMAGE" == true ]]; then
-        # Build locally, save as tar, copy to remote, load there
-        log_info "Building image locally..."
-        docker build -t event-custom-data-code:latest "$MEDIATOR_DIR"
-
+        # Use already-built image from local test build, save as tar, copy to remote, load there
         log_info "Saving image to tar..."
         docker save event-custom-data-code:latest -o /tmp/event-custom-data-code.tar
 
@@ -354,6 +351,9 @@ if [[ -n "$REMOTE_SERVER" ]]; then
 
         log_info "Loading image on remote..."
         "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker load -i event-custom-data-code.tar && rm event-custom-data-code.tar"
+
+        # Tag the loaded image with the docker-compose expected name
+        "${SSH_CMD[@]}" "$REMOTE_SERVER" "docker tag event-custom-data-code:latest event-custom-code-data-event-custom-data-code:latest"
 
         log_info "Starting containers on remote..."
         "${SSH_CMD[@]}" "$REMOTE_SERVER" "cd $REMOTE_PATH && docker compose up -d"
