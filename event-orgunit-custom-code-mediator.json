@@ -1,8 +1,8 @@
 {
   "urn": "urn:openhim-mediator:event-custom-data-code",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "name": "Event OrgUnit Custom Code Mediator",
-  "description": "Transforms DHIS2 events by replacing orgUnit UIDs with custom codes, attaching CEC values, and mapping DataElement and Option codes.",
+  "description": "Extracts + transforms DHIS2 tracker events (orgUnit→code_bunec, CEC, dataElement, option mapping). Load to SIGEC is owned by OpenFn via the sigec-api channel. Exposes /version, /health (heartbeat), /runs/{id}, and protected /admin/* endpoints.",
   "endpoints": [
     {
       "name": "event-custom-data-code endpoint",
@@ -11,12 +11,36 @@
       "path": "/",
       "type": "http",
       "primary": true
+    },
+    {
+      "name": "version endpoint",
+      "host": "event-custom-data-code",
+      "port": "3005",
+      "path": "/version",
+      "type": "http",
+      "primary": false
+    },
+    {
+      "name": "health endpoint (heartbeat)",
+      "host": "event-custom-data-code",
+      "port": "3005",
+      "path": "/health",
+      "type": "http",
+      "primary": false
+    },
+    {
+      "name": "admin endpoint",
+      "host": "event-custom-data-code",
+      "port": "3005",
+      "path": "/admin",
+      "type": "http",
+      "primary": false
     }
   ],
   "defaultChannelConfig": [
     {
       "name": "event-custom-data-code-channel",
-      "description": "Channel to invoke the event-custom-data-code mediator",
+      "description": "Channel to invoke the event-custom-data-code mediator (extract + transform, deliver=false for OpenFn load)",
       "urlPattern": "^/event-custom-data-code$",
       "type": "http",
       "allow": ["*"],
@@ -31,6 +55,90 @@
           "primary": true
         }
       ]
+    },
+    {
+      "name": "event-custom-data-code-admin-channel",
+      "description": "Protected admin channel for mapping updates and reload (bearer token required inside mediator)",
+      "urlPattern": "^/admin/",
+      "type": "http",
+      "allow": ["*"],
+      "methods": ["GET", "PUT", "POST"],
+      "routes": [
+        {
+          "name": "admin route",
+          "host": "event-custom-data-code",
+          "port": "3005",
+          "path": "/admin",
+          "type": "http",
+          "primary": true
+        }
+      ]
+    }
+  ],
+  "configDefaults": {
+    "DELIVERY_MODE": "mediator",
+    "PAGE_SIZE": "500",
+    "EVENTS_QUERY_PARAMS": "",
+    "EVENT_QUERY_DEFAULT": "",
+    "SYNC_DUPLICATE_MODE": "skip",
+    "TRANSFORM_CEC": "true",
+    "TRANSFORM_DATAELEMENTS": "true",
+    "TRANSFORM_OPTIONS": "true",
+    "VALIDATE_INPUT": "false",
+    "VALIDATE_OUTPUT": "false",
+    "VALIDATION_STRICT": "false"
+  },
+  "configDefs": [
+    {
+      "name": "DELIVERY_MODE",
+      "description": "Delivery mode: 'mediator' (sync log + OpenHIM channel) or 'openfn' (deliver=false; returns transformed events for OpenFn to load to SIGEC)",
+      "type": "string",
+      "default": "mediator",
+      "options": ["mediator", "openfn"],
+      "required": false
+    },
+    {
+      "name": "PAGE_SIZE",
+      "description": "Page size for tracker event fetches (capped at 1000)",
+      "type": "number",
+      "default": "500",
+      "required": false
+    },
+    {
+      "name": "EVENTS_QUERY_PARAMS",
+      "description": "DHIS2 tracker event query parameters (e.g. orgUnit=xxx&programStage=yyy)",
+      "type": "string",
+      "default": "",
+      "required": false
+    },
+    {
+      "name": "SYNC_DUPLICATE_MODE",
+      "description": "Duplicate handling over HTTP: 'skip', 'update', or 'force'. 'prompt' is not supported.",
+      "type": "string",
+      "default": "skip",
+      "options": ["skip", "update", "force"],
+      "required": false
+    },
+    {
+      "name": "TRANSFORM_CEC",
+      "description": "Attach CEC (community/establishment code) to transformed events",
+      "type": "boolean",
+      "default": "true",
+      "required": false
+    },
+    {
+      "name": "TRANSFORM_DATAELEMENTS",
+      "description": "Map DataElement IDs to SIGEC codes",
+      "type": "boolean",
+      "default": "true",
+      "required": false
+    },
+    {
+      "name": "TRANSFORM_OPTIONS",
+      "description": "Map option codes to SIGEC option codes",
+      "type": "boolean",
+      "default": "true",
+      "required": false
     }
   ]
 }

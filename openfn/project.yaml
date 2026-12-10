@@ -1,0 +1,82 @@
+name: event-custom-data-code
+description: >
+  OpenFn project for the event-custom-data-code mediator integration.
+  The mediator owns Extract + Transform; OpenFn owns Load to SIGEC.
+  OpenFn never edits the mediator Python — changes go Git → CI → Docker.
+
+triggers:
+  - id: daily-cron
+    type: cron
+    cron: "0 2 * * *"          # daily at 02:00
+    enabled: true
+    workflow: extract-transform-load
+  - id: webhook
+    type: webhook
+    path: /webhook/extract-transform
+    enabled: true
+    workflow: extract-transform-load
+
+workflows:
+  - id: extract-transform-load
+    name: Extract Transform Load
+    description: >
+      Calls the mediator /event-custom-data-code?dry_run=true with cursor paging,
+      then loads each page to SIGEC with upsert on source_ref.
+    nodes:
+      - id: extract-transform
+        worker: http
+        operation: callMediatorDryRun
+        credentials: mediatorHttp
+      - id: load-sigec
+        worker: http
+        operation: batchUpsertSigec
+        credentials: sigecApi
+    edges:
+      - source: extract-transform
+        target: load-sigec
+
+  - id: sync-mappings
+    name: Sync Mappings
+    description: Pushes validated mapping CSVs to the mediator admin endpoint.
+    nodes:
+      - id: sync-mappings
+        worker: http
+        operation: pushMappings
+        credentials: mediatorAdmin
+    edges: []
+
+  - id: healthcheck
+    name: Healthcheck
+    description: Polls /health and /version; alerts on failure.
+    nodes:
+      - id: healthcheck
+        worker: http
+        operation: checkHealth
+        credentials: mediatorHttp
+    edges: []
+
+credentials:
+  - id: mediatorHttp
+    name: Mediator HTTP
+    type: http
+    fields:
+      - id: baseUrl
+        type: string
+        label: Base URL
+        required: true
+      - id: adminToken
+        type: password
+        label: Admin bearer token (for /admin/*)
+        required: false
+  - id: sigecApi
+    name: SIGEC API
+    type: http
+    fields:
+      - id: baseUrl
+        type: string
+        label: SIGEC base URL
+        required: true
+      - id: apiKey
+        type: password
+        label: SIGEC API key
+        required: true

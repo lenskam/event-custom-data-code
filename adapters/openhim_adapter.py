@@ -29,6 +29,8 @@ from core.dhis2_client import DHIS2Client
 from core.mapping import resolve_attribute_map, resolve_cec_map, resolve_dataelement_map, resolve_option_map, MappingConfigurationError
 from core.transformer import transform_events, transform_data_values
 from core.sync_log import create_sync_log_manager
+from core.validation import create_validators_from_config, ValidationPipeline
+from core.version import get_version_info
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +89,17 @@ def execute_mediator(
             error_result = {'error': 'Missing configuration', 'message': error}
             return error_result, 1, 400
 
+        # Correlation ID from incoming request (passed via config override)
+        correlation_id = config.get('correlation_id', '') or ''
+        if correlation_id:
+            logger.info(f"Starting mediation run (correlation_id={correlation_id})")
+
+        # Delivery mode: 'mediator' (default, sync log + OpenHIM channel) or
+        # 'openfn' (deliver=false, returns transformed events without delivery).
+        # The request-level 'deliver' override takes precedence.
+        delivery_mode = config.get('delivery_mode', 'mediator')
+        deliver = config.get('deliver', delivery_mode == 'mediator')
+
         # Initialize DHIS2 client from config (supports Basic Auth, PAT, or OpenHIM-passed creds)
         client = DHIS2Client.from_config(config)
 
@@ -122,6 +135,28 @@ def execute_mediator(
         program_stages = config.get('program_stages', [])
         events = fetch_events(client, query_params, config.get('page_size', '1000'), program_stages)
 
+        # Input validation (if enabled)
+        validate_input = config.get('validate_input', False)
+        if validate_input:
+            validation_pipeline = create_validators_from_config(config)
+            logger.info("Running input validation on fetched events")
+            validation_errors = 0
+            for event in events:
+                validation_result = validation_pipeline.validate(event)
+                if not validation_result.is_valid:
+                    validation_errors += 1
+                    for error in validation_result.errors:
+                        logger.warning(f"Input validation error for event {event.get('event')}: {error}")
+            if validation_errors > 0:
+                logger.warning(f"Input validation completed with {validation_errors} events having errors")
+            if validation_errors > 0 and config.get('validation_strict', False):
+                error_result = {
+                    'error': 'Input validation failed',
+                    'message': f'{validation_errors} events failed validation'
+                }
+                logger.error("Input validation failed in strict mode")
+                return error_result, 1, 422
+
         # Capture original orgUnit UIDs before transformation (needed for sync log)
         original_org_units = {event.get('event'): event.get('orgUnit') for event in events}
 
@@ -138,6 +173,49 @@ def execute_mediator(
         )
         result['events'] = de_result['events']
         result['metadata'].update(de_result['metadata'])
+
+        # Output validation (if enabled)
+        validate_output = config.get('validate_output', False)
+        if validate_output:
+            validation_pipeline = create_validators_from_config(config)
+            logger.info("Running output validation on transformed events")
+            validation_errors = 0
+            for event in result['events']:
+                validation_result = validation_pipeline.validate(event)
+                if not validation_result.is_valid:
+                    validation_errors += 1
+                    for error in validation_result.errors:
+                        logger.warning(f"Output validation error for event {event.get('event')}: {error}")
+            if validation_errors > 0:
+                logger.warning(f"Output validation completed with {validation_errors} events having errors")
+            if validation_errors > 0 and config.get('validation_strict', False):
+                error_result = {
+                    'error': 'Output validation failed',
+                    'message': f'{validation_errors} events failed validation'
+                }
+                logger.error("Output validation failed in strict mode")
+                return error_result, 1, 422
+
+        # Add source_ref to every transformed event for idempotency/upsert.
+        # Natural key for tracker events is event:{eventUID}.
+        for event in result['events']:
+            event_uid = event.get('event')
+            if event_uid:
+                event['source_ref'] = f"event:{event_uid}"
+
+        # When deliver=false (OpenFn mode), skip sync log and delivery entirely.
+        # Return transformed events with metadata so OpenFn can page and load.
+        if not deliver:
+            version_info = get_version_info()
+            result['metadata']['delivered'] = False
+            result['metadata']['delivery_mode'] = 'openfn'
+            result['metadata']['correlation_id'] = correlation_id
+            result['metadata']['mapping_version'] = version_info['mapping_hashes']
+            logger.info(
+                f"deliver=false: returning {len(result['events'])} transformed events "
+                f"(correlation_id={correlation_id})"
+            )
+            return result, 0, 200
 
         # --- Sync Log Integration ---
         sync_manager = create_sync_log_manager(config)
@@ -222,6 +300,11 @@ def execute_mediator(
         result['metadata']['cecReplacedCount'] = result['metadata'].get('cecReplacedCount', 0)
         result['metadata']['cecMissingCount'] = result['metadata'].get('cecMissingCount', 0)
         result['metadata']['cecTransformEnabled'] = transform_cec
+        result['metadata']['delivered'] = True
+        result['metadata']['delivery_mode'] = 'mediator'
+        result['metadata']['correlation_id'] = correlation_id
+        version_info = get_version_info()
+        result['metadata']['mapping_version'] = version_info['mapping_hashes']
 
         # Add OpenHIM channel routing info for target system
         if target_system_channel:

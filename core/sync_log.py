@@ -78,6 +78,25 @@ class SyncLogManager:
                 CREATE INDEX IF NOT EXISTS idx_runs_status
                 ON runs(status)
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    action TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    details TEXT,        -- JSON
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    correlation_id TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_audit_action
+                ON audit_log(action)
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_audit_created
+                ON audit_log(created_at)
+            """)
             conn.commit()
 
     def _check_rotation(self):

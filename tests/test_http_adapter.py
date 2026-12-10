@@ -7,6 +7,7 @@ delegate execution to the existing mediator core without printing to stdout.
 
 import json
 import threading
+import uuid as uuid_mod
 from http.client import HTTPConnection
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ from adapters.http_adapter import (
     build_config_overrides,
     create_server,
 )
+from core.pagination import encode_cursor
 
 
 @pytest.fixture
@@ -33,17 +35,19 @@ def http_server():
         thread.join(timeout=2)
 
 
-def request(server, method, path, body=None, raw_body=None):
+def request(server, method, path, body=None, raw_body=None, headers=None):
     host, port = server.server_address[:2]
     connection = HTTPConnection(host, port, timeout=3)
 
     payload = raw_body
-    headers = {'Content-Type': 'application/json'}
+    hdrs = {'Content-Type': 'application/json'}
+    if headers:
+        hdrs.update(headers)
     if body is not None:
         payload = json.dumps(body).encode('utf-8')
 
     try:
-        connection.request(method, path, body=payload, headers=headers)
+        connection.request(method, path, body=payload, headers=hdrs)
         response = connection.getresponse()
         response_body = response.read().decode('utf-8')
         return response.status, json.loads(response_body)
@@ -155,13 +159,13 @@ class TestHttpEndpoints:
 
         assert status == 200
         assert body == expected
-        execute.assert_called_once_with(
-            {
-                'events_query_params': 'orgUnit=abc',
-                'sync_duplicate_mode': 'skip',
-            },
-            load_env=False,
-        )
+        call_args = execute.call_args
+        overrides = call_args[0][0]
+        assert overrides['events_query_params'] == 'orgUnit=abc'
+        assert overrides['sync_duplicate_mode'] == 'skip'
+        # correlation_id is auto-generated and added to overrides
+        assert 'correlation_id' in overrides
+        assert call_args[1] == {'load_env': False}
 
     @pytest.mark.parametrize('http_status', [400, 422, 502, 500])
     def test_post_propagates_core_error_status(self, http_server, http_status):
@@ -345,3 +349,370 @@ class TestRunsEndpoint:
         assert body['id'] == 'run-123'
         assert body['status'] == 'completed'
         assert body['result_payload'] == {'fetched': 100, 'transformed': 95}
+
+
+class TestPostPagingDeliveryCorrelation:
+    def test_paging_applies_next_cursor_when_events_present(self, http_server):
+        events = [{'event': f'e{i}'} for i in range(10)]
+        expected = {
+            'events': events,
+            'metadata': {'replacedCount': 10},
+        }
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=(expected, 0, 200),
+        ):
+            status, body = request(
+                http_server,
+                'POST',
+                '/event-custom-data-code',
+                body={'config': {'page_size': '3'}},
+            )
+
+        assert status == 200
+        assert len(body['events']) == 3
+        assert [e['event'] for e in body['events']] == ['e0', 'e1', 'e2']
+        assert body['metadata']['next_cursor'] is not None
+        assert body['metadata']['page_size'] == 3
+        assert body['metadata']['offset'] == 0
+        assert body['metadata']['total'] == 10
+
+    def test_paging_uses_cursor_from_query_string(self, http_server):
+        events = [{'event': f'e{i}'} for i in range(10)]
+        expected = {
+            'events': events,
+            'metadata': {'replacedCount': 10},
+        }
+        cursor = encode_cursor(2)
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=(expected, 0, 200),
+        ):
+            status, body = request(
+                http_server,
+                'POST',
+                f'/event-custom-data-code?cursor={cursor}',
+                body={'config': {'page_size': '3'}},
+            )
+
+        assert status == 200
+        assert body['metadata']['offset'] == 2
+        assert len(body['events']) == 3
+        assert [e['event'] for e in body['events']] == ['e2', 'e3', 'e4']
+
+    def test_paging_no_next_cursor_when_all_events_fit(self, http_server):
+        events = [{'event': f'e{i}'} for i in range(3)]
+        expected = {
+            'events': events,
+            'metadata': {'replacedCount': 3},
+        }
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=(expected, 0, 200),
+        ):
+            status, body = request(
+                http_server,
+                'POST',
+                '/event-custom-data-code',
+                body={'config': {'page_size': '500'}},
+            )
+
+        assert status == 200
+        assert len(body['events']) == 3
+        assert body['metadata']['next_cursor'] is None
+        assert body['metadata']['total'] == 3
+
+    def test_paging_not_applied_when_no_events(self, http_server):
+        expected = {
+            'events': [],
+            'metadata': {'replacedCount': 0},
+        }
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=(expected, 0, 200),
+        ):
+            status, body = request(
+                http_server,
+                'POST',
+                '/event-custom-data-code',
+                body={'config': {'page_size': '3'}},
+            )
+
+        assert status == 200
+        assert body['events'] == []
+        assert 'next_cursor' not in body['metadata']
+
+    def test_dry_run_sets_deliver_false(self, http_server):
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=({'events': [], 'metadata': {}}, 0, 200),
+        ) as execute:
+            request(
+                http_server,
+                'POST',
+                '/event-custom-data-code?dry_run=true',
+                body={'config': {'events_query_params': 'orgUnit=abc'}},
+            )
+
+        call_overrides = execute.call_args[0][0]
+        assert call_overrides['deliver'] is False
+
+    def test_dry_run_false_does_not_set_deliver(self, http_server):
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=({'events': [], 'metadata': {}}, 0, 200),
+        ) as execute:
+            request(
+                http_server,
+                'POST',
+                '/event-custom-data-code?dry_run=false',
+                body={'config': {'events_query_params': 'orgUnit=abc'}},
+            )
+
+        call_overrides = execute.call_args[0][0]
+        assert 'deliver' not in call_overrides
+
+    def test_x_correlation_id_returned_when_provided(self, http_server):
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=({'events': [], 'metadata': {}}, 0, 200),
+        ):
+            host, port = http_server.server_address[:2]
+            connection = HTTPConnection(host, port, timeout=3)
+            try:
+                connection.request(
+                    'POST',
+                    '/event-custom-data-code',
+                    body=b'{}',
+                    headers={
+                        'Content-Type': 'application/json',
+                        'X-Correlation-ID': 'my-corr-id-123',
+                    },
+                )
+                response = connection.getresponse()
+                response.read()
+                headers = dict(response.getheaders())
+            finally:
+                connection.close()
+
+        assert headers.get('X-Correlation-ID') == 'my-corr-id-123'
+
+    def test_x_correlation_id_generated_when_absent(self, http_server):
+        with patch(
+            'adapters.http_adapter.execute_mediator',
+            return_value=({'events': [], 'metadata': {}}, 0, 200),
+        ):
+            host, port = http_server.server_address[:2]
+            connection = HTTPConnection(host, port, timeout=3)
+            try:
+                connection.request(
+                    'POST',
+                    '/event-custom-data-code',
+                    body=b'{}',
+                    headers={'Content-Type': 'application/json'},
+                )
+                response = connection.getresponse()
+                response.read()
+                headers = dict(response.getheaders())
+            finally:
+                connection.close()
+
+        cid = headers.get('X-Correlation-ID')
+        assert cid is not None
+        uuid_mod.UUID(cid)  # must be a valid UUID
+
+
+class TestAdminEndpoints:
+    def test_admin_get_mapping_unauthorized_without_token(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=False,
+        ):
+            status, body = request(http_server, 'GET', '/admin/mappings/orgunit')
+
+        assert status == 401
+        assert body['error'] == 'Unauthorized'
+
+    def test_admin_get_mapping_unauthorized_with_bad_token(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=False,
+        ):
+            status, body = request(
+                http_server,
+                'GET',
+                '/admin/mappings/orgunit',
+                headers={'Authorization': 'Bearer wrong-token'},
+            )
+
+        assert status == 401
+
+    def test_admin_get_mapping_returns_404_when_no_active_version(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ), patch(
+            'adapters.http_adapter.get_active_version', return_value=None,
+        ), patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': 'sync_log.db'})(),
+        ):
+            status, body = request(
+                http_server,
+                'GET',
+                '/admin/mappings/orgunit',
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 404
+        assert body['error'] == 'No active mapping version'
+
+    def test_admin_get_mapping_returns_active_version(self, http_server):
+        version = {
+            'version_id': 'orgunit_20261210_120000_abc123',
+            'mapping_type': 'orgunit',
+            'filename': 'orgunit_mapping.csv',
+            'sha256': 'abc123def',
+            'created_at': '2026-12-10T12:00:00+00:00',
+            'created_by': 'admin',
+            'is_active': 1,
+        }
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ), patch(
+            'adapters.http_adapter.get_active_version', return_value=version,
+        ), patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': 'sync_log.db'})(),
+        ):
+            status, body = request(
+                http_server,
+                'GET',
+                '/admin/mappings/orgunit',
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 200
+        assert body == version
+
+    def test_admin_get_mapping_rejects_unknown_type(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ):
+            status, body = request(
+                http_server,
+                'GET',
+                '/admin/mappings/unknown_type',
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 400
+        assert body['error'] == 'Unknown mapping type'
+
+    def test_admin_put_mapping_unauthorized(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=False,
+        ):
+            status, body = request(
+                http_server,
+                'PUT',
+                '/admin/mappings/orgunit',
+                body={'content': 'orgunit_uid,custom_code\nUID,CODE\n'},
+            )
+
+        assert status == 401
+
+    def test_admin_put_mapping_creates_new_version(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ), patch(
+            'adapters.http_adapter.upload_mapping',
+            return_value='orgunit_20261210_120000_def456',
+        ) as upload, patch(
+            'adapters.http_adapter.write_audit',
+        ) as audit, patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': 'sync_log.db'})(),
+        ):
+            status, body = request(
+                http_server,
+                'PUT',
+                '/admin/mappings/orgunit',
+                body={'content': 'orgunit_uid,custom_code\nUID,CODE\n'},
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 200
+        assert body['version_id'] == 'orgunit_20261210_120000_def456'
+        upload.assert_called_once()
+        audit.assert_called_once()
+
+    def test_admin_put_mapping_rejects_invalid_content(self, http_server):
+        from core.mapping_store import MappingStoreError
+
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ), patch(
+            'adapters.http_adapter.upload_mapping',
+            side_effect=MappingStoreError('invalid content'),
+        ):
+            status, body = request(
+                http_server,
+                'PUT',
+                '/admin/mappings/orgunit',
+                body={'content': 'bad\n'},
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 400
+        assert body['error'] == 'Invalid mapping'
+
+    def test_admin_put_mapping_missing_content(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ):
+            status, body = request(
+                http_server,
+                'PUT',
+                '/admin/mappings/orgunit',
+                body={},
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 400
+        assert body['error'] == 'Invalid mapping'
+
+    def test_admin_reload_unauthorized(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=False,
+        ):
+            status, body = request(http_server, 'POST', '/admin/reload')
+
+        assert status == 401
+
+    def test_admin_reload_ok(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ), patch(
+            'adapters.http_adapter.write_audit',
+        ) as audit:
+            status, body = request(
+                http_server,
+                'POST',
+                '/admin/reload',
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 200
+        assert body['status'] == 'reloaded'
+        audit.assert_called_once()
+
+    def test_admin_unknown_path_returns_404(self, http_server):
+        with patch(
+            'adapters.http_adapter.validate_bearer_token', return_value=True,
+        ):
+            status, body = request(
+                http_server,
+                'GET',
+                '/admin/unknown',
+                headers={'Authorization': 'Bearer test-token'},
+            )
+
+        assert status == 404

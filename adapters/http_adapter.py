@@ -15,12 +15,22 @@ import logging
 import os
 import sqlite3
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 from adapters.openhim_adapter import execute_mediator
+from core.admin_auth import validate_bearer_token
+from core.audit import write_audit
 from core.config import load_dotenv, read_config
+from core.mapping_store import (
+    MappingStoreError,
+    get_active_version,
+    upload_mapping,
+    validate_mapping_content,
+)
+from core.pagination import paginate
 from core.run_model import get_run
 from core.sync_log import create_sync_log_manager
 from core.version import get_version_info
@@ -41,6 +51,7 @@ BOOL_CONFIG_KEYS = frozenset({
     'validate_input',
     'validate_output',
     'validation_strict',
+    'deliver',
 })
 STRING_CONFIG_KEYS = frozenset({
     'events_query_params',
@@ -53,6 +64,7 @@ STRING_CONFIG_KEYS = frozenset({
     'mapping_db_query_option',
     'mapping_db_uid_col',
     'mapping_db_code_col',
+    'correlation_id',
 })
 ALLOWED_CONFIG_KEYS = frozenset({
     *BOOL_CONFIG_KEYS,
@@ -79,9 +91,14 @@ CONFIG_KEY_ALIASES = {
     'MAPPING_DB_QUERY_OPTION': 'mapping_db_query_option',
     'MAPPING_DB_UID_COL': 'mapping_db_uid_col',
     'MAPPING_DB_CODE_COL': 'mapping_db_code_col',
+    'X_CORRELATION_ID': 'correlation_id',
 }
 ALLOWED_DUPLICATE_MODES = frozenset({'skip', 'update', 'force'})
 ALLOWED_POST_PATHS = frozenset({'/', '/event-custom-data-code'})
+ADMIN_PATH_PREFIX = '/admin/'
+ADMIN_RELOAD_PATH = '/admin/reload'
+MAPPING_TYPES = frozenset({'orgunit', 'dataelement', 'option'})
+MAPPINGS_DIR = 'mappings'
 
 
 class RequestValidationError(ValueError):
@@ -232,11 +249,17 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, get_version_info())
         elif path.startswith('/runs/'):
             self._handle_get_run(path)
+        elif path.startswith(ADMIN_PATH_PREFIX):
+            self._handle_admin_get(path)
         else:
             self._send_json(404, {'error': 'Not found'})
 
     def do_POST(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == ADMIN_RELOAD_PATH:
+            self._handle_admin_reload()
+            return
         if path not in ALLOWED_POST_PATHS:
             self._send_json(404, {'error': 'Not found'})
             return
@@ -244,12 +267,45 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
         try:
             payload = self._read_json_body()
             overrides = build_config_overrides(payload)
+
+            # Correlation ID from X-Correlation-ID header (generate if absent)
+            correlation_id = self.headers.get('X-Correlation-ID', '').strip()
+            if not correlation_id:
+                correlation_id = str(uuid.uuid4())
+            overrides['correlation_id'] = correlation_id
+
+            # dry_run=true query param -> deliver=false (transform only, no delivery)
+            query = parse_qs(parsed.query)
+            if query.get('dry_run', [''])[0].lower() == 'true':
+                overrides['deliver'] = False
+
+            # Cursor for paging (query string or body)
+            cursor = query.get('cursor', [None])[0]
+            if cursor is None and isinstance(payload, dict):
+                cursor = payload.get('cursor')
+
             with self.server.request_lock:
                 result, _exit_code, http_status = execute_mediator(
                     overrides,
                     load_env=False,
                 )
-            self._send_json(http_status, result)
+
+            # Apply cursor paging to events (only when events are present)
+            events = result.get('events', [])
+            if isinstance(events, list) and events:
+                page_size = int(overrides.get('page_size', '500'))
+                paged = paginate(events, page_size=page_size, cursor=cursor)
+                result['events'] = paged['items']
+                result['metadata']['next_cursor'] = paged['next_cursor']
+                result['metadata']['page_size'] = paged['page_size']
+                result['metadata']['offset'] = paged['offset']
+                result['metadata']['total'] = paged['total']
+
+            self._send_json(
+                http_status,
+                result,
+                extra_headers={'X-Correlation-ID': correlation_id},
+            )
         except RequestTooLarge as e:
             self._send_json(413, {'error': 'Request too large', 'message': str(e)})
         except RequestValidationError as e:
@@ -262,7 +318,11 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
             })
 
     def do_PUT(self) -> None:
-        self._method_not_allowed()
+        path = urlparse(self.path).path
+        if path.startswith(ADMIN_PATH_PREFIX):
+            self._handle_admin_put(path)
+        else:
+            self._method_not_allowed()
 
     def do_PATCH(self) -> None:
         self._method_not_allowed()
@@ -296,6 +356,142 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
                 pass
 
         self._send_json(200, run)
+
+    def _check_admin_auth(self) -> bool:
+        """Return True when the request carries a valid admin bearer token.
+
+        Sends a 401 and returns False otherwise.
+        """
+        auth_header = self.headers.get('Authorization')
+        if not validate_bearer_token(auth_header):
+            self._send_json(
+                401,
+                {'error': 'Unauthorized', 'message': 'Admin bearer token required'},
+                extra_headers={'WWW-Authenticate': 'Bearer'},
+            )
+            return False
+        return True
+
+    def _get_db_path(self) -> str:
+        load_dotenv()
+        config = read_config({})
+        manager = create_sync_log_manager(config)
+        return manager.db_path
+
+    def _handle_admin_get(self, path: str) -> None:
+        if not self._check_admin_auth():
+            return
+
+        parts = path[len(ADMIN_PATH_PREFIX):].split('/')
+        if len(parts) != 2 or parts[0] != 'mappings':
+            self._send_json(404, {'error': 'Not found'})
+            return
+
+        mapping_type = parts[1]
+        if mapping_type not in MAPPING_TYPES:
+            self._send_json(400, {'error': 'Unknown mapping type'})
+            return
+
+        db_path = self._get_db_path()
+        version = get_active_version(db_path, mapping_type)
+        if version is None:
+            self._send_json(404, {'error': 'No active mapping version'})
+            return
+
+        self._send_json(200, version)
+
+    def _handle_admin_put(self, path: str) -> None:
+        if not self._check_admin_auth():
+            return
+
+        parts = path[len(ADMIN_PATH_PREFIX):].split('/')
+        if len(parts) != 2 or parts[0] != 'mappings':
+            self._send_json(404, {'error': 'Not found'})
+            return
+
+        mapping_type = parts[1]
+        if mapping_type not in MAPPING_TYPES:
+            self._send_json(400, {'error': 'Unknown mapping type'})
+            return
+
+        try:
+            payload = self._read_json_body()
+        except RequestValidationError as e:
+            self._send_json(400, {'error': 'Invalid request', 'message': str(e)})
+            return
+
+        content = payload.get('content') if isinstance(payload, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            self._send_json(
+                400,
+                {'error': 'Invalid mapping', 'message': 'content is required'},
+            )
+            return
+
+        errors = validate_mapping_content(mapping_type, content)
+        if errors:
+            self._send_json(
+                400,
+                {'error': 'Invalid mapping', 'message': '; '.join(errors)},
+            )
+            return
+
+        db_path = self._get_db_path()
+        try:
+            version_id = upload_mapping(
+                db_path,
+                MAPPINGS_DIR,
+                mapping_type,
+                f'{mapping_type}_mapping.csv',
+                content,
+                'admin',
+            )
+        except MappingStoreError as e:
+            self._send_json(400, {'error': 'Invalid mapping', 'message': str(e)})
+            return
+
+        correlation_id = self.headers.get('X-Correlation-ID', '').strip() or str(uuid.uuid4())
+        try:
+            write_audit(
+                db_path,
+                'mapping_upload',
+                'admin',
+                f'{mapping_type}_mapping.csv',
+                {'version_id': version_id, 'filename': f'{mapping_type}_mapping.csv'},
+                correlation_id,
+            )
+        except Exception:
+            logger.exception('Failed to write audit entry for mapping upload')
+
+        self._send_json(
+            200,
+            {'version_id': version_id, 'mapping_type': mapping_type},
+            extra_headers={'X-Correlation-ID': correlation_id},
+        )
+
+    def _handle_admin_reload(self) -> None:
+        if not self._check_admin_auth():
+            return
+
+        db_path = self._get_db_path()
+        correlation_id = self.headers.get('X-Correlation-ID', '').strip() or str(uuid.uuid4())
+        try:
+            write_audit(
+                db_path,
+                'reload',
+                'admin',
+                'config',
+                {'reason': 'admin_reload'},
+                correlation_id,
+            )
+        except Exception:
+            logger.exception('Failed to write audit entry for reload')
+
+        self._send_json(
+            200,
+            {'status': 'reloaded'},
+            extra_headers={'X-Correlation-ID': correlation_id},
+        )
 
     def _method_not_allowed(self) -> None:
         self._send_json(

@@ -124,3 +124,32 @@ jobs:
             docker compose pull
             docker compose up -d
             docker compose ps
+
+  openfn-deploy:
+    name: Deploy OpenFn Project
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Set up Node.js
+        uses: actions/setup-node@115211a6750462b1b9307206c31e112625ae3ed92
+        with:
+          node-version: "20"
+
+      - name: Install OpenFn CLI
+        run: npm install -g @openfn/cli
+
+      - name: Validate OpenFn project
+        run: openfn project:validate openfn/project.yaml
+
+      - name: Deploy OpenFn project to Lightning
+        run: openfn deploy openfn/project.yaml
+        env:
+          # Exact OpenFn CLI env var names should be verified against the
+          # OpenFn CLI reference (openfn.org/docs). Values are never committed.
+          OPENFN_SERVER: ${{ secrets.OPENFN_SERVER }}
+          OPENFN_USER: ${{ secrets.OPENFN_USER }}
+          OPENFN_PASSWORD: ${{ secrets.OPENFN_PASSWORD }}

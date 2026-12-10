@@ -173,6 +173,23 @@ def read_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
         # Security options (explicit opt-in required)
         'target_system_allow_insecure_ssl': os.getenv('TARGET_SYSTEM_ALLOW_INSECURE_SSL', 'false').lower() == 'true',
         'target_system_allow_private_ips': os.getenv('TARGET_SYSTEM_ALLOW_PRIVATE_IPS', 'false').lower() == 'true',
+        # Validation Configuration (Phase 7)
+        'validate_input': os.getenv('VALIDATE_INPUT', 'false').lower() == 'true',
+        'validate_output': os.getenv('VALIDATE_OUTPUT', 'false').lower() == 'true',
+        'validation_strict': os.getenv('VALIDATION_STRICT', 'false').lower() == 'true',
+        'validation_rules_path': os.getenv('VALIDATION_RULES_PATH', ''),
+        # Database Mapping Configuration (Phase 8)
+        'mapping_db_url': os.getenv('MAPPING_DB_URL', ''),
+        'mapping_db_query_orgunit': os.getenv('MAPPING_DB_QUERY_ORGUNIT', ''),
+        'mapping_db_query_dataelement': os.getenv('MAPPING_DB_QUERY_DATAELEMENT', ''),
+        'mapping_db_query_option': os.getenv('MAPPING_DB_QUERY_OPTION', ''),
+        'mapping_db_uid_col': os.getenv('MAPPING_DB_UID_COL', 'uid'),
+        'mapping_db_code_col': os.getenv('MAPPING_DB_CODE_COL', 'code'),
+        # Delivery mode: 'mediator' (default, sync log + OpenHIM channel) or
+        # 'openfn' (deliver=false, returns transformed events without delivery)
+        'delivery_mode': os.getenv('DELIVERY_MODE', 'mediator'),
+        # Correlation ID - set from incoming request header (X-Correlation-ID)
+        'correlation_id': os.getenv('X_CORRELATION_ID', ''),
     }
 
     # Apply overrides if provided (e.g., from OpenHIM message config)
