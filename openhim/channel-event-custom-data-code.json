@@ -1,0 +1,38 @@
+{
+  "name": "event-custom-data-code",
+  "description": "Fetch DHIS2 tracker events and transform orgUnit / CEC / DataElement / Option codes via the event-custom-data-code mediator.",
+  "urlPattern": "^/event-custom-data-code$",
+  "type": "http",
+  "status": "enabled",
+  "methods": ["POST"],
+  "allow": ["admin", "bunec-test"],
+  "whitelist": [],
+  "authType": "private",
+  "matchContentTypes": [],
+  "properties": [],
+  "txViewAcl": [],
+  "txViewFullAcl": [],
+  "txRerunAcl": [],
+  "rewriteUrls": false,
+  "addAutoRewriteRules": true,
+  "autoRetryEnabled": false,
+  "autoRetryPeriodMinutes": 60,
+  "requestBody": true,
+  "responseBody": true,
+  "rewriteUrlsConfig": [],
+  "alerts": [],
+  "routes": [
+    {
+      "name": "event-custom-data-code route",
+      "type": "http",
+      "status": "enabled",
+      "host": "event-custom-data-code",
+      "port": 3005,
+      "path": "/",
+      "pathTransform": "",
+      "primary": true,
+      "secured": false,
+      "forwardAuthHeader": false
+    }
+  ]
+}

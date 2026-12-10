@@ -1,0 +1,40 @@
+{
+  "name": "sigec-bunec-events",
+  "description": "Downstream channel that routes transformed DHIS2 events to SIGEC BUNEC.",
+  "urlPattern": "^/sigec-bunec-events$",
+  "type": "http",
+  "status": "enabled",
+  "methods": ["POST"],
+  "allow": ["admin"],
+  "whitelist": [],
+  "authType": "private",
+  "matchContentTypes": [],
+  "properties": [],
+  "txViewAcl": [],
+  "txViewFullAcl": [],
+  "txRerunAcl": [],
+  "rewriteUrls": false,
+  "addAutoRewriteRules": true,
+  "autoRetryEnabled": false,
+  "autoRetryPeriodMinutes": 60,
+  "requestBody": true,
+  "responseBody": true,
+  "rewriteUrlsConfig": [],
+  "alerts": [],
+  "routes": [
+    {
+      "name": "sigec-bunec route",
+      "type": "http",
+      "status": "enabled",
+      "host": "__SIGEC_HOST__",
+      "port": "__SIGEC_PORT__",
+      "path": "__SIGEC_PATH__",
+      "pathTransform": "",
+      "primary": true,
+      "secured": false,
+      "forwardAuthHeader": false,
+      "username": "",
+      "password": ""
+    }
+  ]
+}
