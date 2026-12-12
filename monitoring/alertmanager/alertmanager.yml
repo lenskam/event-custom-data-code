@@ -4,9 +4,9 @@
 
 global:
   smtp_smarthost: 'smtp.gmail.com:587'
-  smtp_from: '${EMAIL_FROM}'
-  smtp_auth_username: '${SMTP_USER}'
-  smtp_auth_password: '${SMTP_PASS}'
+  smtp_from: '${ALERT_EMAIL}'
+  smtp_auth_username: '${ALERT_EMAIL}'
+  smtp_auth_password: '${ALERT_EMAIL_PASSWORD}'
   smtp_require_tls: true
 
 route:
@@ -19,9 +19,9 @@ route:
 receivers:
   - name: 'ops-email'
     email_configs:
-      - to: '${EMAIL_FROM}'
-        from: '${EMAIL_FROM}'
+      - to: '${ALERT_EMAIL}'
+        from: '${ALERT_EMAIL}'
         smarthost: 'smtp.gmail.com:587'
-        auth_username: '${SMTP_USER}'
-        auth_password: '${SMTP_PASS}'
+        auth_username: '${ALERT_EMAIL}'
+        auth_password: '${ALERT_EMAIL_PASSWORD}'
         require_tls: true
