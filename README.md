@@ -17,6 +17,17 @@ and an HTTP adapter for OpenHIM channel routing:
 8. **Route events** to SIGEC BUNEC via OpenHIM channel routing
 9. **Import custom attributes** to DHIS2 metadata (OrgUnits, DataElements, Options)
 
+## 📚 Documentation
+
+| | |
+|---|---|
+| [⚙️ Installation](docs/installation.md) | Requirements and steps to run the project |
+| [🔌 API Reference](docs/api.md) | HTTP endpoints, request/response, examples |
+| [🛠 Operations & Maintenance](docs/operations.md) | Daily runs, backups, watchdog, troubleshooting |
+| [📋 SOPs](docs/sops.md) | Standard operating procedures and incident response |
+| [🏗 Architecture](docs/ARCHITECTURE.md) | System design, components, and data flow |
+| [📊 Monitoring & Alerting](docs/monitoring.md) | Prometheus, Grafana, Alertmanager (L4 deliverable) |
+
 ## Architecture
 
 ```
