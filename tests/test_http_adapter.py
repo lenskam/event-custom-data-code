@@ -716,3 +716,109 @@ class TestAdminEndpoints:
             )
 
         assert status == 404
+
+
+def request_raw(server, method, path, headers=None):
+    """Make a raw HTTP request and return (status, content_type, body_text)."""
+    host, port = server.server_address[:2]
+    connection = HTTPConnection(host, port, timeout=3)
+    hdrs = {}
+    if headers:
+        hdrs.update(headers)
+    try:
+        connection.request(method, path, headers=hdrs)
+        response = connection.getresponse()
+        body = response.read().decode('utf-8')
+        return response.status, response.getheader('Content-Type', ''), body
+    finally:
+        connection.close()
+
+
+class TestMetricsEndpoint:
+    def test_metrics_endpoint_returns_prometheus_text_format(self, http_server):
+        status, content_type, body = request_raw(http_server, 'GET', '/metrics')
+
+        assert status == 200
+        assert 'text/plain' in content_type
+        assert 'mediator_up 1' in body
+        assert 'mediator_uptime_seconds' in body
+        assert 'sync_events_fetched_total' in body
+        assert 'sync_events_transformed_total' in body
+        assert 'sync_events_sent_total' in body
+        assert 'sync_events_skipped_total' in body
+        assert 'sync_events_errors_total' in body
+        assert 'db_size_bytes' in body
+
+    def test_metrics_endpoint_reflects_db_runs(self, http_server, tmp_path):
+        db_path = str(tmp_path / 'test_sync.db')
+        import sqlite3
+
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            """
+            CREATE TABLE runs (
+                id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP,
+                fetched_count INTEGER DEFAULT 0,
+                transformed_count INTEGER DEFAULT 0,
+                sent_count INTEGER DEFAULT 0,
+                skipped_count INTEGER DEFAULT 0,
+                error_count INTEGER DEFAULT 0,
+                duration_ms INTEGER,
+                mapping_version TEXT,
+                result_payload TEXT,
+                correlation_id TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO runs
+            (id, status, completed_at, fetched_count, transformed_count,
+             sent_count, skipped_count, error_count, duration_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                'run-1', 'completed', '2026-12-10T10:00:00+00:00',
+                100, 95, 90, 5, 0, 1500,
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO runs
+            (id, status, completed_at, fetched_count, transformed_count,
+             sent_count, skipped_count, error_count, duration_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                'run-2', 'failed', None, 50, 45, 40, 5, 5, 800,
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        with patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': db_path})(),
+        ):
+            status, content_type, body = request_raw(http_server, 'GET', '/metrics')
+
+        assert status == 200
+        assert 'sync_runs_total{status="completed"} 1' in body
+        assert 'sync_runs_total{status="failed"} 1' in body
+        assert 'sync_events_fetched_total 100' in body
+        assert 'sync_events_errors_total 0' in body
+        assert 'sync_last_run_timestamp' in body
+        assert 'sync_duration_seconds 1.5' in body
+
+    def test_metrics_endpoint_500_when_db_path_invalid(self, http_server, tmp_path):
+        db_path = str(tmp_path / 'nonexistent_dir' / 'sync_log.db')
+        with patch(
+            'adapters.http_adapter.create_sync_log_manager',
+            return_value=type('M', (), {'db_path': db_path})(),
+        ):
+            status, content_type, body = request_raw(http_server, 'GET', '/metrics')
+
+        assert status == 500

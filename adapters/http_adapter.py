@@ -15,7 +15,9 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 import uuid
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse, parse_qs
@@ -99,6 +101,8 @@ ADMIN_PATH_PREFIX = '/admin/'
 ADMIN_RELOAD_PATH = '/admin/reload'
 MAPPING_TYPES = frozenset({'orgunit', 'dataelement', 'option'})
 MAPPINGS_DIR = 'mappings'
+
+_SERVER_START_TIME = time.time()
 
 
 class RequestValidationError(ValueError):
@@ -229,6 +233,91 @@ def build_config_overrides(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return overrides
 
 
+def generate_metrics(config: dict) -> str:
+    """Generate Prometheus text-format metrics from sync_log.db.
+
+    Reads the latest completed run from the ``runs`` table and aggregate
+    run counts by status. Returns a Prometheus text exposition format
+    string suitable for scraping by Prometheus.
+    """
+    lines: list[str] = []
+    emitted_help: set[str] = set()
+
+    def metric(name: str, help_text: str, type_: str, value, labels: str = '') -> None:
+        if name not in emitted_help:
+            lines.append(f'# HELP {name} {help_text}')
+            lines.append(f'# TYPE {name} {type_}')
+            emitted_help.add(name)
+        label_str = f'{{{labels}}}' if labels else ''
+        lines.append(f'{name}{label_str} {value}')
+
+    # Liveness + uptime (always available, no DB required)
+    metric('mediator_up', 'Whether the mediator is operational', 'gauge', 1)
+    uptime = time.time() - _SERVER_START_TIME
+    metric('mediator_uptime_seconds', 'Mediator process uptime in seconds', 'counter', f'{uptime:.3f}')
+
+    # Read sync stats from sync_log.db
+    load_dotenv()
+    cfg = read_config({})
+    manager = create_sync_log_manager(cfg)
+    db_path = manager.db_path
+
+    if os.path.exists(db_path):
+        metric('db_size_bytes', 'Size of sync_log.db in bytes', 'gauge', os.path.getsize(db_path))
+    else:
+        metric('db_size_bytes', 'Size of sync_log.db in bytes', 'gauge', 0)
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.row_factory = sqlite3.Row
+
+        # Runs aggregated by status
+        status_rows = conn.execute('SELECT status, COUNT(*) as cnt FROM runs GROUP BY status').fetchall()
+        for sr in status_rows:
+            metric('sync_runs_total', 'Total runs by status', 'counter', sr['cnt'], f'status="{sr["status"]}"')
+
+        # Latest completed run statistics (zeros when no runs exist)
+        row = conn.execute(
+            'SELECT * FROM runs WHERE status = ? ORDER BY completed_at DESC LIMIT 1',
+            ('completed',),
+        ).fetchone()
+
+        if row:
+            for field, label in [
+                ('fetched_count', 'sync_events_fetched_total'),
+                ('transformed_count', 'sync_events_transformed_total'),
+                ('sent_count', 'sync_events_sent_total'),
+                ('skipped_count', 'sync_events_skipped_total'),
+                ('error_count', 'sync_events_errors_total'),
+            ]:
+                metric(label, f'{field} in last completed run', 'counter', row[field] or 0)
+
+            if row['completed_at']:
+                ts = datetime.fromisoformat(row['completed_at']).timestamp()
+                metric('sync_last_run_timestamp', 'Unix timestamp of last completed run', 'gauge', f'{ts:.0f}')
+
+            if row['duration_ms']:
+                metric('sync_duration_seconds', 'Duration of last completed run in seconds', 'gauge', f'{row["duration_ms"] / 1000:.3f}')
+        else:
+            # Emit zero counters so Prometheus always sees the metric family
+            for label in [
+                'sync_events_fetched_total',
+                'sync_events_transformed_total',
+                'sync_events_sent_total',
+                'sync_events_skipped_total',
+                'sync_events_errors_total',
+            ]:
+                if label not in emitted_help:
+                    lines.append(f'# HELP {label} Events in last completed run')
+                    lines.append(f'# TYPE {label} counter')
+                    emitted_help.add(label)
+                lines.append(f'{label} 0')
+    finally:
+        conn.close()
+
+    return '\n'.join(lines) + '\n'
+
+
 class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
     """HTTP/1.1 request handler for the mediator endpoint and health check."""
 
@@ -247,6 +336,8 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
             })
         elif path == '/version':
             self._send_json(200, get_version_info())
+        elif path == '/metrics':
+            self._send_metrics()
         elif path.startswith('/runs/'):
             self._handle_get_run(path)
         elif path.startswith(ADMIN_PATH_PREFIX):
@@ -492,6 +583,31 @@ class MediatorHTTPRequestHandler(BaseHTTPRequestHandler):
             {'status': 'reloaded'},
             extra_headers={'X-Correlation-ID': correlation_id},
         )
+
+    def _send_metrics(self) -> None:
+        """Return Prometheus text-format metrics for the mediator."""
+        try:
+            load_dotenv()
+            config = read_config({})
+            body = generate_metrics(config)
+            payload = body.encode('utf-8')
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
+            self.send_header('Content-Length', str(len(payload)))
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(payload)
+        except Exception:
+            logger.exception('Failed to generate metrics')
+            error_body = '# ERROR metrics generation failed\n'.encode('utf-8')
+            self.close_connection = True
+            self.send_response(500)
+            self.send_header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
+            self.send_header('Content-Length', str(len(error_body)))
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(error_body)
 
     def _method_not_allowed(self) -> None:
         self._send_json(
