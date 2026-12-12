@@ -1,0 +1,63 @@
+# monitoring/prometheus/rules/alerts.yml — Alert rules (infra + ETL)
+# Evaluated every 15s. Alerts fire to Alertmanager for email notification.
+
+groups:
+  - name: mediator-infra
+    rules:
+      - alert: MediatorDown
+        expr: up{job="mediator"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: event-custom-data-code
+          domain: infra
+        annotations:
+          summary: "Mediator {{ $labels.instance }} is down"
+          description: "The event-custom-data-code mediator at {{ $labels.instance }} has not responded to scrapes for more than 2 minutes."
+
+      - alert: OpenHIMDown
+        expr: probe_success{job="openhim-blackbox"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: event-custom-data-code
+          domain: infra
+        annotations:
+          summary: "OpenHIM heartbeat endpoint is down"
+          description: "The OpenHIM /heartbeat probe at {{ $labels.instance }} has failed for more than 2 minutes."
+
+  - name: mediator-etl
+    rules:
+      - alert: SyncFailed
+        expr: increase(sync_runs_total{status="failed"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          service: event-custom-data-code
+          domain: etl
+        annotations:
+          summary: "Mediator sync run failed"
+          description: "A sync run failed within the last 15 minutes. Check sync_log.db for details."
+
+      - alert: HighErrorRate
+        expr: |
+          rate(sync_events_errors_total[5m]) / rate(sync_events_fetched_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          service: event-custom-data-code
+          domain: etl
+        annotations:
+          summary: "ETL error rate above 10%"
+          description: "More than 10% of fetched events resulted in errors over the last 5 minutes (current: {{ $value | humanizePercentage }})."
+
+      - alert: LowDailyVolume
+        expr: increase(sync_events_fetched_total[24h]) < 10
+        for: 0m
+        labels:
+          severity: warning
+          service: event-custom-data-code
+          domain: etl
+        annotations:
+          summary: "Daily event volume unusually low"
+          description: "Fewer than 10 events were fetched in the last 24 hours. Current count: {{ $value }}."

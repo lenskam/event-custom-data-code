@@ -1,0 +1,27 @@
+# monitoring/alertmanager/alertmanager.yml — Alertmanager configuration
+# Email notifications via SMTP (SMTP_USER/SMTP_PASS/EMAIL_FROM from .env).
+# Values ${VAR} are substituted at deploy time via envsubst.
+
+global:
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: '${EMAIL_FROM}'
+  smtp_auth_username: '${SMTP_USER}'
+  smtp_auth_password: '${SMTP_PASS}'
+  smtp_require_tls: true
+
+route:
+  group_by: ['alertname', 'severity', 'domain']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'ops-email'
+
+receivers:
+  - name: 'ops-email'
+    email_configs:
+      - to: '${EMAIL_FROM}'
+        from: '${EMAIL_FROM}'
+        smarthost: 'smtp.gmail.com:587'
+        auth_username: '${SMTP_USER}'
+        auth_password: '${SMTP_PASS}'
+        require_tls: true

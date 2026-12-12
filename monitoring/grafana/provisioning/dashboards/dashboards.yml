@@ -1,0 +1,13 @@
+# monitoring/grafana/provisioning/dashboards/dashboards.yml — Grafana dashboard provisioning
+apiVersion: 1
+
+providers:
+  - name: 'Mediator Dashboards'
+    orgId: 1
+    folder: 'DHIS2-SIGEC Mediator'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/provisioning/dashboards

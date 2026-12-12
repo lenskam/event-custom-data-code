@@ -1,0 +1,120 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "ETL",
+    "tags": ["etl", "mediator"],
+    "style": "dark",
+    "timezone": "UTC",
+    "panels": [
+      {
+        "type": "graph",
+        "title": "Sync Runs Timeline",
+        "gridPos": {"x": 0, "y": 0, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "sync_runs_total{status=\"completed\"}",
+            "refId": "A",
+            "legendFormat": "completed"
+          },
+          {
+            "expr": "sync_runs_total{status=\"failed\"}",
+            "refId": "B",
+            "legendFormat": "failed"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Events Fetched vs Sent",
+        "gridPos": {"x": 12, "y": 0, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "sync_events_fetched_total",
+            "refId": "A",
+            "legendFormat": "fetched"
+          },
+          {
+            "expr": "sync_events_sent_total",
+            "refId": "B",
+            "legendFormat": "sent"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Errors and Skipped",
+        "gridPos": {"x": 0, "y": 6, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "sync_events_errors_total",
+            "refId": "A",
+            "legendFormat": "errors"
+          },
+          {
+            "expr": "sync_events_skipped_total",
+            "refId": "B",
+            "legendFormat": "skipped"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Last Run Duration",
+        "gridPos": {"x": 12, "y": 6, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "sync_duration_seconds",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "stat",
+        "title": "Last Run Timestamp",
+        "gridPos": {"x": 0, "y": 12, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "sync_last_run_timestamp",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Daily Volume Trend (24h)",
+        "gridPos": {"x": 6, "y": 12, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "increase(sync_events_fetched_total[24h])",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Error Rate (5m)",
+        "gridPos": {"x": 0, "y": 18, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "rate(sync_events_errors_total[5m]) / rate(sync_events_fetched_total[5m])",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "stat",
+        "title": "Duplicate Rate",
+        "gridPos": {"x": 12, "y": 18, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "sync_events_skipped_total / sync_events_fetched_total",
+            "refId": "A"
+          }
+        ]
+      }
+    ],
+    "time": {"from": "now-24h", "to": "now"},
+    "refresh": "30s"
+  },
+  "overwrite": true
+}

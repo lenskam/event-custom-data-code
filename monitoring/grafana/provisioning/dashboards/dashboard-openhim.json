@@ -1,0 +1,91 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "OpenHIM",
+    "tags": ["openhim", "mediator"],
+    "style": "dark",
+    "timezone": "UTC",
+    "panels": [
+      {
+        "type": "stat",
+        "title": "OpenHIM Heartbeat",
+        "gridPos": {"x": 0, "y": 0, "w": 4, "h": 3},
+        "targets": [
+          {
+            "expr": "probe_success{job=\"openhim-blackbox\"}",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "OpenHIM Probe Latency",
+        "gridPos": {"x": 4, "y": 0, "w": 8, "h": 6},
+        "targets": [
+          {
+            "expr": "probe_duration_seconds{job=\"openhim-blackbox\"}",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Mediator Response Latency (p50/p95/p99)",
+        "gridPos": {"x": 0, "y": 3, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.50, rate(http_request_duration_seconds_bucket[5m]))",
+            "refId": "A",
+            "legendFormat": "p50"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))",
+            "refId": "B",
+            "legendFormat": "p95"
+          },
+          {
+            "expr": "histogram_quantile(0.99, rate(http_request_duration_seconds_bucket[5m]))",
+            "refId": "C",
+            "legendFormat": "p99"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Mediator Error Rate (5xx)",
+        "gridPos": {"x": 12, "y": 0, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "rate(http_requests_total{status=~\"5..\"}[1m])",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Mediator Request Volume by Endpoint",
+        "gridPos": {"x": 0, "y": 9, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "rate(http_requests_total[1m])",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Channel Throughput (Events/sec)",
+        "gridPos": {"x": 12, "y": 9, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "rate(sync_events_fetched_total[1m])",
+            "refId": "A"
+          }
+        ]
+      }
+    ],
+    "time": {"from": "now-6h", "to": "now"},
+    "refresh": "30s"
+  },
+  "overwrite": true
+}

@@ -1,0 +1,91 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "Infrastructure",
+    "tags": ["infrastructure", "mediator"],
+    "style": "dark",
+    "timezone": "UTC",
+    "panels": [
+      {
+        "type": "stat",
+        "title": "Mediator Uptime",
+        "gridPos": {"x": 0, "y": 0, "w": 3, "h": 3},
+        "targets": [
+          {
+            "expr": "mediator_up",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "stat",
+        "title": "DB Size",
+        "gridPos": {"x": 3, "y": 0, "w": 3, "h": 3},
+        "targets": [
+          {
+            "expr": "db_size_bytes",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Container CPU Usage",
+        "gridPos": {"x": 0, "y": 3, "w": 8, "h": 6},
+        "targets": [
+          {
+            "expr": "rate(container_cpu_usage_seconds_total[1m])",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Container Memory Usage",
+        "gridPos": {"x": 8, "y": 3, "w": 8, "h": 6},
+        "targets": [
+          {
+            "expr": "container_memory_usage_bytes",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Host Disk Usage",
+        "gridPos": {"x": 0, "y": 9, "w": 8, "h": 6},
+        "targets": [
+          {
+            "expr": "(1 - (node_filesystem_avail_bytes{mountpoint=\"/\",fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes{mountpoint=\"/\",fstype!~\"tmpfs|overlay\"})) * 100",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Host Memory Usage",
+        "gridPos": {"x": 8, "y": 9, "w": 8, "h": 6},
+        "targets": [
+          {
+            "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "HTTP Request Rate (RED)",
+        "gridPos": {"x": 0, "y": 15, "w": 12, "h": 6},
+        "targets": [
+          {
+            "expr": "rate(http_requests_total[1m])",
+            "refId": "A"
+          }
+        ]
+      }
+    ],
+    "time": {"from": "now-6h", "to": "now"},
+    "refresh": "30s"
+  },
+  "overwrite": true
+}
