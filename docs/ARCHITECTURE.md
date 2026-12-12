@@ -451,16 +451,36 @@ WantedBy=timers.target
 
 ## Monitoring & Observability
 
+### Monitoring & Alerting (L4)
+
+A full Prometheus + Grafana + Alertmanager monitoring stack is deployed alongside the mediator via `docker-compose.monitoring.yml`. Full documentation is in [`docs/monitoring.md`](monitoring.md).
+
+**Key components:**
+- **Mediator `/metrics` endpoint** (`GET /metrics` on port 3005) — Prometheus text-format metrics read from `sync_log.db`: `mediator_up`, `sync_runs_total{status}`, `sync_events_*_total`, `sync_last_run_timestamp`, `sync_duration_seconds`, `db_size_bytes`
+- **Prometheus** — scrapes mediator `/metrics`, OpenHIM `/heartbeat` via Blackbox Exporter, Node Exporter, cAdvisor, and self
+- **Alertmanager** — email notifications via SMTP (`ALERT_EMAIL`/`ALERT_EMAIL_PASSWORD` from `.env`)
+- **Grafana** — three provisioned dashboards: Infrastructure, OpenHIM, ETL
+
+**Alert rules:**
+| Alert | Condition | Severity |
+|-------|-----------|----------|
+| `MediatorDown` | `up{job="mediator"} == 0` for 2m | critical |
+| `OpenHIMDown` | `probe_success == 0` for 2m | critical |
+| `SyncFailed` | `increase(sync_runs_total{status="failed"}[15m]) > 0` for 1m | critical |
+| `HighErrorRate` | error/fetch rate > 10% for 5m | warning |
+| `LowDailyVolume` | `< 10 events/24h` | warning |
+
+**Deploy:**
+```bash
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+```
+
+The stack runs on the existing external `openhim-network`. On the remote VPS (`165.211.23.6`), monitoring files are synced to `/home/minsantebunec/monitoring/deploy/monitoring/` and deployed via `./deploy-monitoring.sh`.
+
 ### Logs
 - Structured JSON logging (configurable)
 - Sync stats in metadata output
 - Security warnings for TLS/SSRF
-
-### Metrics (via OpenHIM)
-- Events processed count
-- Replaced/Missing orgUnits
-- Synced/Skipped/Failed syncs
-- Sync confirmation mode
 
 ### Health Checks
 - DHIS2 connectivity
