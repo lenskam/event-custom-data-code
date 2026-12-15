@@ -21,12 +21,17 @@ and an HTTP adapter for OpenHIM channel routing:
 
 | | |
 |---|---|
+| [📖 Présentation du Projet](docs/overview.md) | Contexte, objectif et périmètre (sections 1.1–1.3) |
 | [⚙️ Installation](docs/installation.md) | Requirements and steps to run the project |
 | [🔌 API Reference](docs/api.md) | HTTP endpoints, request/response, examples |
+| [🏥 Systèmes Clients — DHIS2 & SIGEC](docs/dhis2-sigec.md) | DHIS2 prod/test, SIGEC architecture, CRVS form install |
 | [🛠 Operations & Maintenance](docs/operations.md) | Daily runs, backups, watchdog, troubleshooting |
-| [📋 SOPs](docs/sops.md) | Standard operating procedures and incident response |
 | [🏗 Architecture](docs/ARCHITECTURE.md) | System design, components, and data flow |
+| [🔧 OpenHIM Core & Canaux](docs/openhim-core.md) | OpenHIM config, env vars, channels (sections 3.3–3.4) |
+| [🔄 Mediateur ETL — OpenFN](docs/openfn-etl.md) | OpenHIM → OpenFN migration (section 5) |
+| [📋 SOPs](docs/sops.md) | Standard operating procedures and incident response |
 | [📊 Monitoring & Alerting](docs/monitoring.md) | Prometheus, Grafana, Alertmanager (L4 deliverable) |
+| [📎 Liens Utiles](docs/annexes.md) | External documentation links (Annexe A) |
 
 ## Architecture
 
