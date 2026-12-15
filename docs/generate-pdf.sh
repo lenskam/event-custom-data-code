@@ -87,9 +87,9 @@ check_prerequisites() {
     if ! command -v pandoc &>/dev/null; then
         log_error "pandoc n'est pas installé. Veuillez l'installer d'abord."
         log_info "Installation sans sudo :"
-        echo "  wget https://github.com/jgm/pandoc/releases/latest/download/pandoc-$(curl -s https://api.github.com/repos/jgm/pandoc/releases/latest | grep tag_name | cut -d '"' -f 4)-linux-amd64.tar.gz"
-        echo "  tar -xvf pandoc-*-linux-amd64.tar.gz"
-        echo "  cp pandoc-*/linux-amd64/pandoc ~/.local/bin/"
+        echo "  wget https://github.com/jgm/pandoc/releases/download/3.1.12/pandoc-3.1.12-linux-amd64.tar.gz"
+        echo "  tar -xvf pandoc-3.1.12-linux-amd64.tar.gz"
+        echo "  cp pandoc-3.1.12/linux-amd64/pandoc ~/.local/bin/"
         echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
         exit 1
     fi
@@ -271,7 +271,9 @@ generate_pdf() {
     )
 
     # Afficher la commande (pour débogage)
-    log_info "Exécution : pandoc ${#files[@]} fichiers → $output"
+    local file_count
+    file_count=$(echo "$files" | wc -w)
+    log_info "Exécution : pandoc $file_count fichiers → $output"
     echo ""
 
     # Exécuter
