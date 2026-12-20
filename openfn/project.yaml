@@ -1,8 +1,12 @@
 name: event-custom-data-code
 description: >
-  OpenFn project for the event-custom-data-code mediator integration.
-  The mediator owns Extract + Transform; OpenFn owns Load to SIGEC.
-  OpenFn never edits the mediator Python — changes go Git → CI → Docker.
+  OpenFN project for the event-custom-data-code mediator integration.
+  OpenFN owns Extract + Transform + Load: DHIS2 fetch, mapping resolution,
+  transformation (via bundled Python bridge in openfn/python/), and SIGEC load.
+  The mediator retains only OpenHIM registration, channels, config defaults,
+  and a /health + /version heartbeat.
+  OpenFn never edits the mediator Python — Python changes go Git → CI → Docker.
+  OpenFn job/config changes go Lightning → GitHub sync → Git.
 
 triggers:
   - id: daily-cron
@@ -20,19 +24,33 @@ workflows:
   - id: extract-transform-load
     name: Extract Transform Load
     description: >
-      Calls the mediator /event-custom-data-code?dry_run=true with cursor paging,
-      then loads each page to SIGEC with upsert on source_ref.
+      Fetches tracker events from DHIS2 (via Python bridge), resolves mapping
+      CSVs/attributes (via Python bridge), transforms events (orgUnit→code, CEC,
+      dataElement, options) via Python bridge, adds source_ref, then loads each
+      page to SIGEC with upsert on source_ref. Cursor paging loops until done.
     nodes:
-      - id: extract-transform
-        worker: http
-        operation: callMediatorDryRun
-        credentials: mediatorHttp
+      - id: fetch-dhis2-events
+        worker: direct
+        operation: fetchDhis2Events
+        configuration: dhis2
+      - id: resolve-mappings
+        worker: direct
+        operation: resolveMappings
+        configuration: dhis2
+      - id: transform-events
+        worker: direct
+        operation: transformEvents
+        configuration: dhis2
       - id: load-sigec
         worker: http
         operation: batchUpsertSigec
         credentials: sigecApi
     edges:
-      - source: extract-transform
+      - source: fetch-dhis2-events
+        target: resolve-mappings
+      - source: resolve-mappings
+        target: transform-events
+      - source: transform-events
         target: load-sigec
 
   - id: sync-mappings
@@ -47,7 +65,7 @@ workflows:
 
   - id: healthcheck
     name: Healthcheck
-    description: Polls /health and /version; alerts on failure.
+    description: Polls mediator /health and /version; alerts on failure.
     nodes:
       - id: healthcheck
         worker: http
